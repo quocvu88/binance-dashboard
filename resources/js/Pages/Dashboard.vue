@@ -225,59 +225,70 @@ const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currenc
                     <div class="text-sm font-semibold">PnL Heatmap (By Asset) <i class="pi pi-info-circle text-slate-400 ml-1 text-xs"></i></div>
                 </template>
                 <template #content>
-                    <div class="grid grid-cols-3 gap-1 h-[170px] text-[10px] text-white font-medium text-center">
-                        <div class="bg-emerald-300 flex flex-col justify-center items-center rounded-sm"><div>BTC</div><div>+12.31%</div></div>
-                        <div class="bg-emerald-400 flex flex-col justify-center items-center rounded-sm"><div>ETH</div><div>+8.21%</div></div>
-                        <div class="bg-emerald-300 flex flex-col justify-center items-center rounded-sm"><div>SOL</div><div>+15.02%</div></div>
-                        <div class="bg-emerald-200 flex flex-col justify-center items-center rounded-sm"><div>BNB</div><div>+6.25%</div></div>
-                        <div class="bg-emerald-100 text-emerald-800 flex flex-col justify-center items-center rounded-sm"><div>LINK</div><div>+3.98%</div></div>
-                        <div class="bg-emerald-100 text-emerald-800 flex flex-col justify-center items-center rounded-sm"><div>DOGE</div><div>+2.41%</div></div>
-                        <div class="bg-red-300 flex flex-col justify-center items-center rounded-sm"><div>ADA</div><div>-15.01%</div></div>
-                        <div class="bg-red-200 flex flex-col justify-center items-center rounded-sm"><div>XRP</div><div>-8.60%</div></div>
-                        <div class="bg-red-100 text-red-800 flex flex-col justify-center items-center rounded-sm"><div>AVAX</div><div>-6.32%</div></div>
-                        <div class="col-span-3 bg-emerald-50 text-emerald-800 flex flex-col justify-center items-center rounded-sm"><div>Others</div><div>+1.25%</div></div>
+                    <div class="grid grid-cols-3 gap-1 h-[170px] text-[10px] text-white font-medium text-center overflow-hidden">
+                        <div v-for="item in props.portfolio" :key="item.asset" 
+                             :class="[
+                                'flex flex-col justify-center items-center rounded-sm transition-all hover:opacity-80 cursor-default',
+                                item.pnl_percent >= 10 ? 'bg-emerald-400 text-white' : 
+                                item.pnl_percent >= 5 ? 'bg-emerald-300 text-emerald-900' : 
+                                item.pnl_percent > 0 ? 'bg-emerald-100 text-emerald-800' : 
+                                item.pnl_percent <= -10 ? 'bg-red-400 text-white' : 
+                                item.pnl_percent <= -5 ? 'bg-red-300 text-red-900' : 
+                                item.pnl_percent < 0 ? 'bg-red-100 text-red-800' : 'bg-slate-200 text-slate-600'
+                             ]">
+                            <div class="font-bold text-xs">{{ item.asset }}</div>
+                            <div>{{ item.pnl_percent > 0 ? '+' : '' }}{{ item.pnl_percent.toFixed(2) }}%</div>
+                        </div>
+                        <div v-if="!props.portfolio || props.portfolio.length === 0" class="col-span-3 h-full flex items-center justify-center text-slate-400 bg-slate-50 dark:bg-slate-900/50">
+                            No assets in portfolio
+                        </div>
                     </div>
                 </template>
             </Card>
 
-            <!-- Total PnL Overview Placeholder -->
+            <!-- Total PnL Overview -->
             <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
                 <template #title>
                     <div class="flex justify-between items-center text-sm font-semibold">
                         <span>Total PnL Overview <i class="pi pi-info-circle text-slate-400 ml-1 text-xs"></i></span>
-                        <Select modelValue="All time" :options="['All time', 'This Month']" class="w-24 text-[10px] h-6" />
                     </div>
                 </template>
                 <template #content>
                     <div class="flex h-[170px] items-center text-xs">
                         <div class="w-1/2 relative flex items-center justify-center">
-                            <!-- CSS Semi-circle -->
-                            <div class="w-32 h-16 overflow-hidden relative">
+                            <!-- CSS Semi-circle (Placeholder Visual) -->
+                            <div class="w-32 h-16 overflow-hidden relative opacity-30">
                                 <div class="w-32 h-32 rounded-full border-[12px] border-emerald-500 absolute top-0 left-0 border-b-transparent border-r-transparent rotate-45"></div>
-                                <div class="w-32 h-32 rounded-full border-[12px] border-red-500 absolute top-0 left-0 border-t-transparent border-l-transparent rotate-45" style="clip-path: polygon(50% 50%, 100% 100%, 100% 50%)"></div>
+                                <div class="w-32 h-32 rounded-full border-[12px] border-blue-500 absolute top-0 left-0 border-t-transparent border-l-transparent rotate-45" style="clip-path: polygon(50% 50%, 100% 100%, 100% 50%)"></div>
                             </div>
                             <div class="absolute bottom-0 text-center">
                                 <div class="text-slate-500 text-[10px]">Total PnL</div>
-                                <div class="text-emerald-500 font-bold text-lg">+ $4,567.89</div>
-                                <div class="text-emerald-500 text-[10px]">+11.12%</div>
+                                <div :class="props.kpis.total_pnl >= 0 ? 'text-emerald-500' : 'text-red-500'" class="font-bold text-lg">
+                                    {{ props.kpis.total_pnl >= 0 ? '+' : '-' }} ${{ Math.abs(props.kpis.total_pnl).toLocaleString(undefined, {minimumFractionDigits: 2}) }}
+                                </div>
+                                <div :class="props.kpis.total_pnl >= 0 ? 'text-emerald-500' : 'text-red-500'" class="text-[10px]">
+                                    {{ props.kpis.total_pnl >= 0 ? '+' : '' }}{{ props.kpis.cost_basis > 0 ? ((props.kpis.total_pnl / props.kpis.cost_basis) * 100).toFixed(2) : 0 }}%
+                                </div>
                             </div>
                         </div>
                         <div class="w-1/2 space-y-3">
                             <div class="flex justify-between items-center">
                                 <div class="text-slate-500">Realized PnL</div>
-                                <div class="font-medium text-right">+ $3,127.56 <span class="text-slate-400 font-normal">(68.4%)</span></div>
+                                <div class="font-medium text-right" :class="props.kpis.realized_pnl >= 0 ? 'text-emerald-500' : 'text-red-500'">
+                                    {{ props.kpis.realized_pnl >= 0 ? '+' : '-' }} ${{ Math.abs(props.kpis.realized_pnl).toLocaleString(undefined, {minimumFractionDigits: 2}) }}
+                                </div>
                             </div>
                             <div class="flex justify-between items-center">
                                 <div class="text-slate-500">Unrealized PnL</div>
-                                <div class="font-medium text-emerald-500 text-right">+ $1,440.33 <span class="text-slate-400 font-normal">(31.6%)</span></div>
+                                <div class="font-medium text-right" :class="props.kpis.unrealized_pnl >= 0 ? 'text-emerald-500' : 'text-red-500'">
+                                    {{ props.kpis.unrealized_pnl >= 0 ? '+' : '-' }} ${{ Math.abs(props.kpis.unrealized_pnl).toLocaleString(undefined, {minimumFractionDigits: 2}) }}
+                                </div>
                             </div>
                             <div class="flex justify-between items-center">
                                 <div class="text-slate-500">Total Fees</div>
-                                <div class="font-medium text-red-500 text-right">- $1,248.65</div>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <div class="text-slate-500">Net PnL</div>
-                                <div class="font-medium text-emerald-500 text-right">+ $4,567.89 <span class="text-emerald-500 font-normal">(11.12%)</span></div>
+                                <div class="font-medium text-slate-500 dark:text-slate-400 text-right">
+                                    - ${{ Math.abs(props.kpis.total_fees).toLocaleString(undefined, {minimumFractionDigits: 2}) }}
+                                </div>
                             </div>
                         </div>
                     </div>

@@ -81,7 +81,7 @@ class BinanceService
         return $this->request('get', '/api/v3/account', [], true);
     }
 
-    public function getMyTrades(string $symbol, ?int $startTime = null, ?int $endTime = null, ?int $limit = 1000)
+    public function getMyTrades(string $symbol, ?int $startTime = null, ?int $endTime = null, ?int $limit = 1000, ?int $fromId = null)
     {
         $params = ['symbol' => $symbol, 'limit' => $limit];
         if ($startTime) {
@@ -90,7 +90,10 @@ class BinanceService
         if ($endTime) {
             $params['endTime'] = $endTime;
         }
-        return $this->request('get', '/api/v3/myTrades', $params, true);
+        if ($fromId !== null) {
+            $params['fromId'] = $fromId;
+        }
+        return $this->request('GET', '/api/v3/myTrades', $params, true);
     }
 
     public function getP2PHistory(string $tradeType = 'BUY', ?int $startTimestamp = null, ?int $endTimestamp = null)

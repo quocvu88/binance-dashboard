@@ -59,4 +59,30 @@ class SystemController extends Controller
 
         return back()->with('error', 'Invalid job ID.');
     }
+
+    public function index()
+    {
+        $accounts = BinanceAccount::all();
+        $logs = SyncLog::with('account')->orderBy('started_at', 'desc')->take(20)->get();
+
+        return Inertia::render('System/Sync', [
+            'accounts' => $accounts,
+            'logs' => $logs
+        ]);
+    }
+
+    public function syncAccount(BinanceAccount $account)
+    {
+        SyncBinanceAccountJob::dispatch($account->id);
+        return back()->with('success', "Sync job for account {$account->name} dispatched successfully!");
+    }
+
+    public function syncAll()
+    {
+        $accounts = BinanceAccount::where('status', 'Active')->get();
+        foreach ($accounts as $account) {
+            SyncBinanceAccountJob::dispatch($account->id);
+        }
+        return back()->with('success', 'Sync All Accounts job dispatched successfully!');
+    }
 }

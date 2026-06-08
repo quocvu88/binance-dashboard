@@ -25,32 +25,43 @@ const accountsDropdown = computed(() => {
     return [{ id: 'All', name: 'All Accounts' }, ...props.accounts];
 });
 
-const selectedAccount = ref(props.filters.account_id || 'All');
-const selectedType = ref(props.filters.type || 'All Types');
+const selectedAccount = ref(props.filters?.account_id || 'All');
+const selectedType = ref(props.filters?.type || 'All Types');
 const types = ['All Types', 'BUY', 'SELL'];
+
+const rowsPerPageP2p = ref(Number(props.filters?.per_page_p2p) || 10);
+const rowsPerPageTransfer = ref(Number(props.filters?.per_page_transfer) || 10);
 
 const applyFilters = () => {
     router.get(route('funding'), {
         account_id: selectedAccount.value,
         type: selectedType.value,
+        per_page_p2p: rowsPerPageP2p.value,
+        per_page_transfer: rowsPerPageTransfer.value,
     }, { preserveState: true, preserveScroll: true });
 };
 
 const onP2PPage = (event) => {
+    rowsPerPageP2p.value = event.rows;
     router.get(route('funding'), {
         account_id: selectedAccount.value,
         type: selectedType.value,
         p2p_page: event.page + 1,
-        transfer_page: props.transfers.current_page
+        transfer_page: props.transfers.current_page,
+        per_page_p2p: event.rows,
+        per_page_transfer: rowsPerPageTransfer.value,
     }, { preserveState: true, preserveScroll: true });
 };
 
 const onTransferPage = (event) => {
+    rowsPerPageTransfer.value = event.rows;
     router.get(route('funding'), {
         account_id: selectedAccount.value,
         type: selectedType.value,
         transfer_page: event.page + 1,
-        p2p_page: props.flows.current_page
+        p2p_page: props.flows.current_page,
+        per_page_p2p: rowsPerPageP2p.value,
+        per_page_transfer: event.rows,
     }, { preserveState: true, preserveScroll: true });
 };
 </script>
@@ -130,7 +141,7 @@ const onTransferPage = (event) => {
                     <TabPanels>
                         <!-- P2P TAB -->
                         <TabPanel value="0">
-                            <DataTable :value="flows.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="10" :totalRecords="flows.total" :first="(flows.current_page - 1) * 10" @page="onP2PPage">
+                            <DataTable :value="flows.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="rowsPerPageP2p" :rowsPerPageOptions="[10, 25, 50, 100]" :totalRecords="flows.total" :first="(flows.current_page - 1) * Number(flows.per_page)" @page="onP2PPage">
                                 <Column field="time" header="Completed At" class="text-slate-500 font-medium"></Column>
                                 <Column field="account" header="Account">
                                     <template #body="slotProps">{{ slotProps.data.account ? slotProps.data.account.name : '-' }}</template>
@@ -162,7 +173,7 @@ const onTransferPage = (event) => {
                         </TabPanel>
                         <!-- CRYPTO TAB -->
                         <TabPanel value="1">
-                            <DataTable :value="transfers.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="10" :totalRecords="transfers.total" :first="(transfers.current_page - 1) * 10" @page="onTransferPage">
+                            <DataTable :value="transfers.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="rowsPerPageTransfer" :rowsPerPageOptions="[10, 25, 50, 100]" :totalRecords="transfers.total" :first="(transfers.current_page - 1) * Number(transfers.per_page)" @page="onTransferPage">
                                 <Column field="time" header="Completed At" class="text-slate-500 font-medium"></Column>
                                 <Column field="account" header="Account">
                                     <template #body="slotProps">{{ slotProps.data.account ? slotProps.data.account.name : '-' }}</template>

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class DailySnapshot extends Model
 {
+    use \App\Traits\HasTenantScope;
+
     /** @use HasFactory<\Database\Factories\DailySnapshotFactory> */
     use HasFactory;
 
@@ -21,3 +23,4 @@ class DailySnapshot extends Model
         return $this->belongsTo(BinanceAccount::class, 'account_id');
     }
 }
+

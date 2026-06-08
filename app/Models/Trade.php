@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Trade extends Model
 {
+    use \App\Traits\HasTenantScope;
+
     /** @use HasFactory<\Database\Factories\TradeFactory> */
     use HasFactory;
 
@@ -21,3 +23,4 @@ class Trade extends Model
         return $this->belongsTo(BinanceAccount::class, 'account_id');
     }
 }
+

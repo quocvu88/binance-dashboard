@@ -14,11 +14,11 @@ class PnLController extends Controller
 {
     public function index(Request $request)
     {
-        $accountId = $request->input('account_id', 'All Accounts');
+        $accountId = $request->input('account_id', 'All');
         $dateRange = $request->input('date_range');
 
         $query = BinanceAccount::where('status', 'Active');
-        if ($accountId !== 'All Accounts' && is_numeric($accountId)) {
+        if ($accountId !== 'All' && is_numeric($accountId)) {
             $query->where('id', $accountId);
         }
         $accountIds = $query->pluck('id');

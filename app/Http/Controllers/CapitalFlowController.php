@@ -51,10 +51,13 @@ class CapitalFlowController extends Controller
             'avg_sell_rate' => (float) $avgSellRate,
         ];
 
+        $perPageP2p = (int) $request->input('per_page_p2p', 10);
+        $perPageTransfer = (int) $request->input('per_page_transfer', 10);
+
         // Paginate records
         $flows = $query->with('account')
                        ->orderBy('completed_at', 'desc')
-                       ->paginate(10, ['*'], 'p2p_page')
+                       ->paginate($perPageP2p, ['*'], 'p2p_page')
                        ->through(function ($flow) {
                            return [
                                'id' => $flow->id,
@@ -77,7 +80,7 @@ class CapitalFlowController extends Controller
         }
         $transfers = $transferQuery->with('account')
                         ->orderBy('completed_at', 'desc')
-                        ->paginate(10, ['*'], 'transfer_page')
+                        ->paginate($perPageTransfer, ['*'], 'transfer_page')
                         ->through(function ($t) {
                             return [
                                 'id' => $t->id,
@@ -97,7 +100,12 @@ class CapitalFlowController extends Controller
             'flows' => $flows,
             'transfers' => $transfers,
             'kpis' => $kpis,
-            'filters' => $request->only(['account_id', 'type'])
+            'filters' => [
+                'account_id' => $request->account_id,
+                'type' => $request->type,
+                'per_page_p2p' => $perPageP2p,
+                'per_page_transfer' => $perPageTransfer,
+            ]
         ]);
     }
 }

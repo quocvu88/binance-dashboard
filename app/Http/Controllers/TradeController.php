@@ -11,25 +11,41 @@ class TradeController extends Controller
 {
     public function index(Request $request)
     {
-        $accountId = $request->input('account_id', 'All Accounts');
-        $asset = $request->input('asset', 'All Assets');
+        $accountId = $request->input('account_id', 'All');
+        $market = $request->input('market', 'All Markets');
+        $symbol = $request->input('symbol', '');
         $side = $request->input('side', 'All Sides');
+        $dateFrom = $request->input('date_from', '');
+        $dateTo = $request->input('date_to', '');
+        $perPage = (int) $request->input('per_page', 10);
 
         $query = Trade::query();
         
         $activeAccountIds = BinanceAccount::where('status', 'Active')->pluck('id');
         $query->whereIn('account_id', $activeAccountIds);
         
-        if ($accountId !== 'All Accounts' && is_numeric($accountId)) {
+        if ($accountId !== 'All' && is_numeric($accountId)) {
             $query->where('account_id', $accountId);
         }
         
-        if ($asset !== 'All Assets') {
-            $query->where('base_asset', $asset);
+        if ($market !== 'All Markets') {
+            $query->where('market_type', strtoupper($market));
+        }
+
+        if (!empty($symbol)) {
+            $query->where('symbol', 'like', '%' . strtoupper($symbol) . '%');
         }
         
         if ($side !== 'All Sides') {
             $query->where('side', strtoupper($side));
+        }
+
+        if (!empty($dateFrom)) {
+            $query->where('trade_time', '>=', \Carbon\Carbon::parse($dateFrom)->startOfDay());
+        }
+
+        if (!empty($dateTo)) {
+            $query->where('trade_time', '<=', \Carbon\Carbon::parse($dateTo)->endOfDay());
         }
 
         // Summary
@@ -41,7 +57,7 @@ class TradeController extends Controller
         $realizedPnl = $summaryTrades->sum('realized_pnl');
         
         // Trades List
-        $trades = $query->with('account')->orderBy('trade_time', 'desc')->paginate(10)->through(function ($t) {
+        $trades = $query->with('account')->orderBy('trade_time', 'desc')->paginate($perPage)->through(function ($t) {
             return [
                 'id' => $t->id,
                 'time' => $t->trade_time->setTimezone('Asia/Ho_Chi_Minh')->format('d/m/Y H:i:s'),
@@ -61,11 +77,14 @@ class TradeController extends Controller
 
         return Inertia::render('TradeLog', [
             'accounts' => BinanceAccount::where('status', 'Active')->select('id', 'name')->get(),
-            'assets' => ['All Assets', 'BTC', 'ETH', 'SOL', 'BNB'],
             'filters' => [
                 'account_id' => $accountId,
-                'asset' => $asset,
+                'market' => $market,
+                'symbol' => $symbol,
                 'side' => $side,
+                'date_from' => $dateFrom,
+                'date_to' => $dateTo,
+                'per_page' => $perPage,
             ],
             'kpis' => [
                 'total_trades' => $totalTrades,

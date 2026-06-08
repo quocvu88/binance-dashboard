@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class SyncLog extends Model
 {
+    use \App\Traits\HasTenantScope;
+
     protected $guarded = [];
 
     protected $casts = [
@@ -18,3 +20,4 @@ class SyncLog extends Model
         return $this->belongsTo(BinanceAccount::class);
     }
 }
+

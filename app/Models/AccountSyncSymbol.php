@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class AccountSyncSymbol extends Model
 {
+    use \App\Traits\HasTenantScope;
+
     use HasFactory;
 
     protected $guarded = [];
@@ -20,3 +22,4 @@ class AccountSyncSymbol extends Model
         return $this->belongsTo(BinanceAccount::class, 'account_id');
     }
 }
+

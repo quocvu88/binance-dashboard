@@ -79,7 +79,7 @@ class AccountController extends Controller
         DB::beginTransaction();
         try {
             $account = BinanceAccount::create([
-                'user_id' => auth()->id() ?? 1, // Fallback to user 1 if not fully authenticated in dev
+                'user_id' => auth()->id(),
                 'name' => $validated['name'],
                 'sync_start_date' => $validated['sync_start_date'],
                 'status' => 'Active',

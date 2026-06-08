@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class BinanceAccount extends Model
 {
+    use \App\Traits\HasTenantScope;
+
     /** @use HasFactory<\Database\Factories\BinanceAccountFactory> */
     use HasFactory;
 
@@ -42,3 +44,4 @@ class BinanceAccount extends Model
         return $this->hasMany(AccountSyncSymbol::class, 'account_id');
     }
 }
+

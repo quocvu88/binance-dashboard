@@ -161,7 +161,16 @@ class DataSyncService
             if (!$info) continue;
 
             $lastTrade = Trade::where('account_id', $account->id)->where('symbol', $symbol)->orderBy('trade_time', 'desc')->first();
-            $startTime = $lastTrade ? $lastTrade->trade_time->timestamp * 1000 + 1 : ($account->sync_start_date ? $account->sync_start_date->timestamp * 1000 : null);
+            $fromId = null;
+            $startTime = null;
+
+            if ($lastTrade) {
+                $startTime = $lastTrade->trade_time->timestamp * 1000 + 1;
+            } else if ($account->sync_start_date) {
+                $startTime = $account->sync_start_date->timestamp * 1000;
+            } else {
+                $fromId = 0; // Fetch from the very beginning
+            }
 
             while (true) {
                 $requestCount++;
@@ -170,7 +179,7 @@ class DataSyncService
                 }
 
                 try {
-                    $trades = $this->binance->getMyTrades($symbol, $startTime);
+                    $trades = $this->binance->getMyTrades($symbol, $startTime, null, 1000, $fromId);
                     if (empty($trades)) break;
 
                     foreach ($trades as $trade) {
@@ -180,7 +189,8 @@ class DataSyncService
                     if (count($trades) < 1000) {
                         break;
                     } else {
-                        $startTime = end($trades)['time'] + 1;
+                        $fromId = end($trades)['id'] + 1;
+                        $startTime = null; // Switch to fromId pagination
                     }
                 } catch (\Exception $e) {
                     Log::error("Failed to sync trades for $symbol: " . $e->getMessage());
@@ -204,8 +214,35 @@ class DataSyncService
         $usdtValue = $this->calculateUsdtValue($quoteAsset, $price * $qty, $tradeData['time']);
         $feeUsdtValue = $this->calculateUsdtValue($feeAsset, $fee, $tradeData['time']);
 
-        $existingTrade = Trade::where('account_id', $account->id)->where('binance_order_id', (string) $tradeData['orderId'])->where('trade_time', $time)->first();
-        if ($existingTrade) return;
+        $symbol = $tradeData['symbol'];
+        $existingTrade = Trade::where('account_id', $account->id)
+            ->where(function($q) use ($tradeData, $time, $symbol, $side, $qty) {
+                $q->where('binance_order_id', (string) $tradeData['orderId'])
+                  ->orWhere(function($sub) use ($time, $symbol, $side, $qty) {
+                      $sub->whereNull('binance_order_id')
+                          ->where('symbol', $symbol)
+                          ->where('side', $side)
+                          ->whereBetween('quantity', [$qty * 0.99, $qty * 1.01])
+                          ->whereBetween('trade_time', [$time->copy()->subSeconds(2), $time->copy()->addSeconds(2)]);
+                  });
+            })->first();
+
+        if ($existingTrade) {
+            if ($existingTrade->binance_order_id === null) {
+                $existingTrade->update([
+                    'binance_order_id' => (string) $tradeData['orderId'],
+                    'trade_time' => $time,
+                    'quantity' => $qty,
+                    'price' => $price,
+                    'quote_qty' => $price * $qty,
+                    'fee' => $fee,
+                    'fee_asset' => $feeAsset,
+                    'usdt_value' => $usdtValue,
+                    'fee_usdt_value' => $feeUsdtValue,
+                ]);
+            }
+            return;
+        }
 
         DB::beginTransaction();
         try {

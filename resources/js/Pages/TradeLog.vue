@@ -29,38 +29,52 @@ const assetsDropdown = computed(() => {
 
 const selectedAccount = ref(props.filters.account_id || 'All');
 const selectedMarket = ref(props.filters.market || 'All Markets');
-const selectedAsset = ref(props.filters.asset || 'All Assets');
+const symbolSearch = ref(props.filters.symbol || '');
 const selectedSide = ref(props.filters.side || 'All Sides');
-const selectedPnl = ref('All');
-const selectedFeeAsset = ref('All');
-const symbolSearch = ref('');
-const orderIdSearch = ref('');
-const minPnl = ref('');
-const maxPnl = ref('');
-const dateRange = ref(null); // would need parsing to/from props.filters.date_range
+const rowsPerPage = ref(Number(props.filters.per_page) || 10);
+
+const dateRange = ref(null);
+if (props.filters.date_from && props.filters.date_to) {
+    dateRange.value = [new Date(props.filters.date_from), new Date(props.filters.date_to)];
+} else if (props.filters.date_from) {
+    dateRange.value = [new Date(props.filters.date_from), null];
+}
 
 const markets = ['All Markets', 'Spot', 'Futures'];
 const sides = ['All Sides', 'BUY', 'SELL'];
-const pnlOptions = ['All', 'Profit', 'Loss'];
-const feeAssets = ['All', 'USDT', 'BNB'];
 
-const applyFilters = () => {
-    router.get(route('trade-log'), {
+const buildFilters = () => {
+    let dateFrom = '';
+    let dateTo = '';
+    if (dateRange.value && dateRange.value[0]) {
+        const pad = (n) => n < 10 ? '0' + n : n;
+        const d1 = dateRange.value[0];
+        dateFrom = `${d1.getFullYear()}-${pad(d1.getMonth()+1)}-${pad(d1.getDate())}`;
+        if (dateRange.value[1]) {
+            const d2 = dateRange.value[1];
+            dateTo = `${d2.getFullYear()}-${pad(d2.getMonth()+1)}-${pad(d2.getDate())}`;
+        }
+    }
+    return {
         account_id: selectedAccount.value,
         market: selectedMarket.value,
-        asset: selectedAsset.value,
+        symbol: symbolSearch.value,
         side: selectedSide.value,
-    }, { preserveState: true, preserveScroll: true });
+        date_from: dateFrom,
+        date_to: dateTo,
+        per_page: rowsPerPage.value,
+    };
+};
+
+const applyFilters = () => {
+    router.get(route('trade-log'), buildFilters(), { preserveState: true, preserveScroll: true });
 };
 
 const onPage = (event) => {
-    router.get(route('trade-log'), {
-        account_id: selectedAccount.value,
-        market: selectedMarket.value,
-        asset: selectedAsset.value,
-        side: selectedSide.value,
-        page: event.page + 1
-    }, { preserveState: true, preserveScroll: true });
+    rowsPerPage.value = event.rows;
+    const filters = buildFilters();
+    filters.page = event.page + 1;
+    router.get(route('trade-log'), filters, { preserveState: true, preserveScroll: true });
 };
 </script>
 
@@ -76,59 +90,31 @@ const onPage = (event) => {
             <Button icon="pi pi-file-excel" label="Download CSV" outlined class="bg-white text-xs h-9 ml-2" />
         </template>
 
-        <!-- Filters -->
         <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 mb-6">
             <template #content>
-                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 mb-4 text-sm text-slate-600">
+                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 text-sm text-slate-600 items-end">
                     <div>
                         <div class="mb-1">Account</div>
-                        <Select v-model="selectedAccount" :options="accountsDropdown" optionLabel="name" optionValue="id" class="w-full text-xs h-9" @change="applyFilters" />
+                        <Select v-model="selectedAccount" :options="accountsDropdown" optionLabel="name" optionValue="id" class="w-full text-xs h-9" />
                     </div>
                     <div>
                         <div class="mb-1">Market</div>
-                        <Select v-model="selectedMarket" :options="markets" class="w-full text-xs h-9" @change="applyFilters" />
+                        <Select v-model="selectedMarket" :options="markets" class="w-full text-xs h-9" />
                     </div>
                     <div>
                         <div class="mb-1">Symbol</div>
-                        <InputText v-model="symbolSearch" placeholder="Search symbol" class="w-full text-xs h-9" />
-                    </div>
-                    <div>
-                        <div class="mb-1">Asset</div>
-                        <Select v-model="selectedAsset" :options="assetsDropdown" class="w-full text-xs h-9" @change="applyFilters" />
+                        <InputText v-model="symbolSearch" placeholder="e.g. BTCUSDT" class="w-full text-xs h-9" @keyup.enter="applyFilters" />
                     </div>
                     <div>
                         <div class="mb-1">Side</div>
-                        <Select v-model="selectedSide" :options="sides" class="w-full text-xs h-9" @change="applyFilters" />
+                        <Select v-model="selectedSide" :options="sides" class="w-full text-xs h-9" />
                     </div>
                     <div>
                         <div class="mb-1">Date Range</div>
                         <DatePicker v-model="dateRange" selectionMode="range" placeholder="Select dates" class="w-full text-xs h-9" showIcon iconDisplay="input" />
                     </div>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-6 gap-4 text-sm text-slate-600 items-end">
                     <div>
-                        <div class="mb-1">PnL</div>
-                        <Select v-model="selectedPnl" :options="pnlOptions" class="w-full text-xs h-9" />
-                    </div>
-                    <div>
-                        <div class="mb-1">Fee Asset</div>
-                        <Select v-model="selectedFeeAsset" :options="feeAssets" class="w-full text-xs h-9" />
-                    </div>
-                    <div>
-                        <div class="mb-1">Min PnL (USDT)</div>
-                        <InputText v-model="minPnl" placeholder="Min PnL" class="w-full text-xs h-9" />
-                    </div>
-                    <div>
-                        <div class="mb-1">Max PnL (USDT)</div>
-                        <InputText v-model="maxPnl" placeholder="Max PnL" class="w-full text-xs h-9" />
-                    </div>
-                    <div>
-                        <div class="mb-1">Order ID</div>
-                        <InputText v-model="orderIdSearch" placeholder="Search Order ID" class="w-full text-xs h-9" />
-                    </div>
-                    <div class="flex items-center space-x-4">
-                        <Button label="Filter" icon="pi pi-filter" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs h-9" />
-                        <span class="cursor-pointer font-medium hover:text-slate-800">Reset</span>
+                        <Button label="Filter" icon="pi pi-filter" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs h-9" @click="applyFilters" />
                     </div>
                 </div>
             </template>
@@ -169,10 +155,10 @@ const onPage = (event) => {
         <!-- Table -->
         <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
             <template #content>
-                <DataTable :value="trades.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="10" :totalRecords="trades.total" :first="(trades.current_page - 1) * 10" @page="onPage">
+                <DataTable :value="trades.data" stripedRows tableStyle="min-width: 50rem" class="text-xs" lazy paginator :rows="rowsPerPage" :rowsPerPageOptions="[10, 25, 50, 100]" :totalRecords="trades.total" :first="(trades.current_page - 1) * Number(trades.per_page)" @page="onPage">
                     <Column field="time" header="Time" class="text-slate-500 font-medium"></Column>
                     <Column field="account" header="Account">
-                        <template #body="slotProps">{{ slotProps.data.account ? slotProps.data.account.name : '-' }}</template>
+                        <template #body="slotProps">{{ slotProps.data.account || '-' }}</template>
                     </Column>
                     <Column field="market" header="Market"></Column>
                     <Column field="symbol" header="Symbol" class="font-medium"></Column>

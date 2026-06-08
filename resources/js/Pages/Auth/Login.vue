@@ -95,6 +95,16 @@ const submit = () => {
                     Log in
                 </PrimaryButton>
             </div>
+
+            <div class="mt-6 text-center text-sm text-gray-600">
+                Don't have an account? 
+                <Link
+                    :href="route('register')"
+                    class="rounded-md text-blue-600 underline hover:text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                >
+                    Register here
+                </Link>
+            </div>
         </form>
     </GuestLayout>
 </template>

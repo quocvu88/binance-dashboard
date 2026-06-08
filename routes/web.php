@@ -8,6 +8,8 @@ use App\Http\Controllers\TradeController;
 use App\Http\Controllers\PnLController;
 use App\Http\Controllers\CapitalFlowController;
 use App\Http\Controllers\ApiTesterController;
+use App\Http\Controllers\SystemController;
+use App\Http\Controllers\ImportController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -36,14 +38,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/api-tester', [ApiTesterController::class, 'index'])->name('api-tester');
     Route::post('/api-tester/call', [ApiTesterController::class, 'call'])->name('api-tester.call');
 
-    Route::get('/schedule', [App\Http\Controllers\SystemController::class, 'schedule'])->name('system.schedule');
-    Route::post('/schedule/run', [App\Http\Controllers\SystemController::class, 'runJob'])->name('system.schedule.run');
+    Route::get('/schedule', [SystemController::class, 'schedule'])->name('system.schedule');
+    Route::post('/schedule/run', [SystemController::class, 'runJob'])->name('system.schedule.run');
 });
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    Route::get('/system/sync', [SystemController::class, 'index'])->name('system.sync');
+    Route::post('/system/sync/{account}', [SystemController::class, 'syncAccount'])->name('system.sync.account');
+    Route::post('/system/sync-all', [SystemController::class, 'syncAll'])->name('system.sync.all');
+
+    Route::get('/import', [\App\Http\Controllers\ImportController::class, 'index'])->name('import.index');
+    Route::post('/import', [\App\Http\Controllers\ImportController::class, 'store'])->name('import.store');
 });
 
 require __DIR__.'/auth.php';

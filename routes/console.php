@@ -11,8 +11,11 @@ use Illuminate\Support\Facades\Schedule;
 use App\Models\BinanceAccount;
 use App\Jobs\UpdateAssetPricesJob;
 use App\Jobs\SyncBinanceAccountJob;
+use App\Jobs\CreateDailySnapshotsJob;
 
 Schedule::job(new UpdateAssetPricesJob)->everyFiveMinutes();
+
+Schedule::job(new CreateDailySnapshotsJob)->dailyAt('23:55');
 
 Schedule::call(function () {
     $accounts = BinanceAccount::where('status', 'Active')->get();

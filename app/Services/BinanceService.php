@@ -164,4 +164,16 @@ class BinanceService
         ];
         return $this->request('get', '/api/v3/klines', $params);
     }
+
+    public function getKlines(string $symbol, string $interval, int $startTime, int $endTime, int $limit = 1000)
+    {
+        $params = [
+            'symbol' => $symbol,
+            'interval' => $interval,
+            'startTime' => $startTime,
+            'endTime' => $endTime,
+            'limit' => $limit,
+        ];
+        return $this->request('get', '/api/v3/klines', $params);
+    }
 }

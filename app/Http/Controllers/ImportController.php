@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Models\BinanceAccount;
 use App\Models\Trade;
+use App\Jobs\RecalculatePnlJob;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +32,7 @@ class ImportController extends Controller
         $file = $request->file('file');
         $accountId = $request->input('account_id');
         $dataType = $request->input('data_type');
+        $tz = $request->user()->timezone ?? 'Asia/Ho_Chi_Minh';
 
         if (($handle = fopen($file->getRealPath(), "r")) !== FALSE) {
             $header = fgetcsv($handle, 1000, ",");
@@ -43,98 +45,111 @@ class ImportController extends Controller
 
             $imported = 0;
             $skipped = 0;
+            $affectedAssets = [];
 
-            DB::beginTransaction();
-            try {
+            if ($dataType === 'spot_trades') {
+                $rows = [];
                 while (($data = fgetcsv($handle, 1000, ",")) !== FALSE) {
-                    if (count($header) !== count($data)) continue; // skip malformed row
+                    if (count($header) !== count($data)) continue;
                     $row = array_combine($header, $data);
+                    
+                    $timeStr = $row['time'] ?? $row['date(utc)'] ?? null;
+                    if (!$timeStr) continue;
 
-                    if ($dataType === 'spot_trades') {
-                        $result = $this->importSpotTrade($accountId, $row, $request->user()->timezone ?? 'Asia/Ho_Chi_Minh');
-                        if ($result) $imported++;
-                        else $skipped++;
+                    try {
+                        if (preg_match('/^\d{2}-\d{2}-\d{2}/', $timeStr)) {
+                            $time = Carbon::createFromFormat('y-m-d H:i:s', $timeStr, $tz)->setTimezone('UTC');
+                        } else {
+                            $time = Carbon::parse($timeStr, $tz)->setTimezone('UTC');
+                        }
+                        $row['_parsed_time'] = $time;
+                        $rows[] = $row;
+                    } catch (\Exception $e) {
+                        continue;
                     }
-                    // Implement other types later
                 }
-                DB::commit();
-            } catch (\Exception $e) {
-                DB::rollBack();
-                Log::error("Import error: " . $e->getMessage());
-                return back()->with('error', 'Error importing file: ' . $e->getMessage());
+
+                // Sort chronological (Oldest to Newest)
+                usort($rows, function($a, $b) {
+                    return $a['_parsed_time']->timestamp <=> $b['_parsed_time']->timestamp;
+                });
+
+                DB::beginTransaction();
+                try {
+                    foreach ($rows as $row) {
+                        $result = $this->importSpotTrade($accountId, $row, $row['_parsed_time']);
+                        if ($result) {
+                            $imported++;
+                            $affectedAssets[] = $result;
+                        } else {
+                            $skipped++;
+                        }
+                    }
+                    DB::commit();
+
+                    // Dispatch recalculation jobs for affected assets
+                    $affectedAssets = array_unique($affectedAssets);
+                    foreach ($affectedAssets as $asset) {
+                        RecalculatePnlJob::dispatch((int)$accountId, $asset);
+                    }
+
+                } catch (\Exception $e) {
+                    DB::rollBack();
+                    Log::error("Import error: " . $e->getMessage());
+                    return back()->with('error', 'Error importing file: ' . $e->getMessage());
+                }
             }
 
             fclose($handle);
-            return back()->with('success', "Imported $imported records successfully. Skipped $skipped duplicates.");
+            return back()->with('success', "Imported $imported records successfully. Skipped $skipped duplicates. PnL calculation is running in the background.");
         }
 
         return back()->with('error', 'Could not open file.');
     }
 
-    private function importSpotTrade($accountId, $row, $tz)
+    private function importSpotTrade($accountId, $row, Carbon $time)
     {
-        // Expected columns (flexible):
-        // time/date(utc), pair/market, side/type, price, executed/amount, fee
-        $timeStr = $row['time'] ?? $row['date(utc)'] ?? null;
         $symbol = $row['pair'] ?? $row['market'] ?? null;
         $side = $row['side'] ?? clone $row['type'] ?? null;
         $price = $row['price'] ?? null;
         $executedStr = $row['executed'] ?? $row['amount'] ?? null;
-        $amountStr = $row['amount'] ?? $row['total'] ?? null; // 'amount' in some formats is quote, in some it's base! We rely on 'executed' if present.
         $feeStr = $row['fee'] ?? null;
 
-        if (!$timeStr || !$symbol || !$side || !$price || !$executedStr) {
-            return false; // Missing critical data
-        }
-
-        // Parse Time: "26-06-03 22:37:56" or "2026-06-03 22:37:56"
-        try {
-            // Binance CSV time might be YY-MM-DD
-            if (preg_match('/^\d{2}-\d{2}-\d{2}/', $timeStr)) {
-                $time = Carbon::createFromFormat('y-m-d H:i:s', $timeStr, $tz)->setTimezone('UTC');
-            } else {
-                $time = Carbon::parse($timeStr, $tz)->setTimezone('UTC');
-            }
-        } catch (\Exception $e) {
+        if (!$symbol || !$side || !$price || !$executedStr) {
             return false;
         }
 
         $side = strtoupper(trim($side));
         $price = (float) str_replace(',', '', $price);
 
-        // Parse Executed: "10SOL" -> quantity=10, baseAsset=SOL
+        // Parse Executed
         preg_match('/^([\d\.]+)(.*)$/', trim($executedStr), $execMatches);
         $qty = isset($execMatches[1]) ? (float) $execMatches[1] : 0;
         $baseAsset = isset($execMatches[2]) ? trim($execMatches[2]) : '';
 
         if (!$baseAsset) {
-            // fallback, infer from symbol (e.g. SOLUSDT -> SOL if quote is USDT)
-            // This is a naive fallback if the CSV just provides a number
-            $baseAsset = substr($symbol, 0, strlen($symbol) - 4); // simplistic
+            $baseAsset = substr($symbol, 0, strlen($symbol) - 4);
         }
 
-        // Parse Amount/Total: "734.7USDT"
+        // Parse Quote
         $quoteQty = $price * $qty;
         $quoteAsset = str_replace($baseAsset, '', $symbol);
         
         if (isset($row['amount']) && preg_match('/^([\d\.]+)(.*)$/', trim($row['amount']), $amtMatches)) {
-            // if amount column has the asset
             if (!empty($amtMatches[2])) {
                 $quoteAsset = trim($amtMatches[2]);
             }
         }
 
-        // Parse Fee: "0.01SOL"
+        // Parse Fee
         preg_match('/^([\d\.]+)(.*)$/', trim($feeStr), $feeMatches);
         $fee = isset($feeMatches[1]) ? (float) $feeMatches[1] : 0;
         $feeAsset = isset($feeMatches[2]) ? trim($feeMatches[2]) : '';
 
         // Deduplication Check
-        // Check if trade exists within 2 seconds
         $exists = Trade::where('account_id', $accountId)
             ->where('symbol', $symbol)
             ->where('side', $side)
-            // Use near quantity to avoid float precision issues
             ->whereBetween('quantity', [$qty * 0.99, $qty * 1.01])
             ->whereBetween('trade_time', [$time->copy()->subSeconds(2), $time->copy()->addSeconds(2)])
             ->exists();
@@ -143,9 +158,7 @@ class ImportController extends Controller
             return false;
         }
 
-        // We don't have USDT values here accurately since we don't know historical prices of the fee asset.
-        // But if feeAsset is USDT, it's 1:1.
-        $feeUsdtValue = ($feeAsset === 'USDT') ? $fee : 0; // Better calculation needs historical prices
+        $feeUsdtValue = ($feeAsset === 'USDT') ? $fee : 0;
         $usdtValue = ($quoteAsset === 'USDT') ? $quoteQty : 0;
 
         Trade::create([
@@ -163,9 +176,9 @@ class ImportController extends Controller
             'usdt_value' => $usdtValue,
             'fee_usdt_value' => $feeUsdtValue,
             'trade_time' => $time,
-            'binance_order_id' => null, // Left null so API sync can override it
+            'binance_order_id' => null,
         ]);
 
-        return true;
+        return $baseAsset;
     }
 }

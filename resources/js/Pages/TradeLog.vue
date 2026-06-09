@@ -1,6 +1,8 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, router } from '@inertiajs/vue3';
+import { ref, computed } from 'vue';
+import TokenIcon from '@/Components/TokenIcon.vue';
 import Card from 'primevue/card';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
@@ -9,7 +11,6 @@ import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import Paginator from 'primevue/paginator';
-import { ref, computed } from 'vue';
 
 const props = defineProps({
     accounts: Array,
@@ -161,7 +162,13 @@ const onPage = (event) => {
                         <template #body="slotProps">{{ slotProps.data.account || '-' }}</template>
                     </Column>
                     <Column field="market" header="Market"></Column>
-                    <Column field="symbol" header="Symbol" class="font-medium"></Column>
+                    <Column field="symbol" header="Symbol" class="font-medium">
+                        <template #body="slotProps">
+                            <div class="flex items-center">
+                                <TokenIcon :asset="slotProps.data.baseAsset" size="sm" class="mr-2" /> {{ slotProps.data.symbol }}
+                            </div>
+                        </template>
+                    </Column>
                     <Column field="side" header="Side">
                         <template #body="slotProps">
                             <span :class="slotProps.data.side === 'BUY' ? 'text-emerald-500' : 'text-red-500'" class="font-medium">{{ slotProps.data.side }}</span>

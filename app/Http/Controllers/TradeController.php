@@ -64,6 +64,7 @@ class TradeController extends Controller
                 'account' => $t->account->name ?? 'Unknown',
                 'market' => $t->market_type,
                 'symbol' => $t->symbol,
+                'baseAsset' => $t->base_asset,
                 'side' => ucfirst(strtolower($t->side)),
                 'qty' => $t->quantity,
                 'price' => $t->price,
@@ -71,7 +72,7 @@ class TradeController extends Controller
                 'fee' => $t->fee,
                 'feeAsset' => $t->fee_asset,
                 'orderId' => $t->binance_order_id,
-                'pnl' => $t->realized_pnl,
+                'pnl' => $t->side === 'SELL' ? $t->realized_pnl : null,
             ];
         });
 

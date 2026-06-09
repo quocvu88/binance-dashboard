@@ -46,7 +46,10 @@ class DataSyncService
             foreach ($balances as $balance) {
                 $qty = (float) $balance['free'] + (float) $balance['locked'];
                 if ($qty > 0) {
-                    $aggregatedQuantities[$balance['asset']] = $qty;
+                    if (!isset($aggregatedQuantities[$balance['asset']])) {
+                        $aggregatedQuantities[$balance['asset']] = ['spot' => 0, 'flexible' => 0, 'locked' => 0];
+                    }
+                    $aggregatedQuantities[$balance['asset']]['spot'] += $qty;
                 }
             }
             $apiSuccess = true;
@@ -62,7 +65,10 @@ class DataSyncService
                 $asset = $row['asset'];
                 $qty = (float) $row['totalAmount'];
                 if ($qty > 0) {
-                    $aggregatedQuantities[$asset] = ($aggregatedQuantities[$asset] ?? 0) + $qty;
+                    if (!isset($aggregatedQuantities[$asset])) {
+                        $aggregatedQuantities[$asset] = ['spot' => 0, 'flexible' => 0, 'locked' => 0];
+                    }
+                    $aggregatedQuantities[$asset]['flexible'] += $qty;
                 }
             }
             $apiSuccess = true;
@@ -78,7 +84,10 @@ class DataSyncService
                 $asset = $row['asset'];
                 $qty = (float) $row['amount'];
                 if ($qty > 0) {
-                    $aggregatedQuantities[$asset] = ($aggregatedQuantities[$asset] ?? 0) + $qty;
+                    if (!isset($aggregatedQuantities[$asset])) {
+                        $aggregatedQuantities[$asset] = ['spot' => 0, 'flexible' => 0, 'locked' => 0];
+                    }
+                    $aggregatedQuantities[$asset]['locked'] += $qty;
                 }
             }
             $apiSuccess = true;
@@ -87,18 +96,34 @@ class DataSyncService
         }
 
         if ($apiSuccess) {
-            foreach ($aggregatedQuantities as $asset => $totalQty) {
+            foreach ($aggregatedQuantities as $asset => $quantities) {
+                $totalQty = $quantities['spot'] + $quantities['flexible'] + $quantities['locked'];
                 Holding::updateOrCreate(
                     ['account_id' => $account->id, 'asset' => $asset],
-                    ['total_quantity' => $totalQty]
+                    [
+                        'spot_quantity' => $quantities['spot'],
+                        'flexible_quantity' => $quantities['flexible'],
+                        'locked_quantity' => $quantities['locked'],
+                        'total_quantity' => $totalQty
+                    ]
                 );
             }
 
             $assetsOwned = array_keys($aggregatedQuantities);
             if (!empty($assetsOwned)) {
-                Holding::where('account_id', $account->id)->whereNotIn('asset', $assetsOwned)->update(['total_quantity' => 0]);
+                Holding::where('account_id', $account->id)->whereNotIn('asset', $assetsOwned)->update([
+                    'spot_quantity' => 0,
+                    'flexible_quantity' => 0,
+                    'locked_quantity' => 0,
+                    'total_quantity' => 0
+                ]);
             } else {
-                Holding::where('account_id', $account->id)->update(['total_quantity' => 0]);
+                Holding::where('account_id', $account->id)->update([
+                    'spot_quantity' => 0,
+                    'flexible_quantity' => 0,
+                    'locked_quantity' => 0,
+                    'total_quantity' => 0
+                ]);
             }
         }
 
@@ -127,7 +152,7 @@ class DataSyncService
         }
     }
 
-    private function calculateUsdtValue(string $asset, float $amount, int $timestampMs): float
+    public function calculateUsdtValue(string $asset, float $amount, int $timestampMs): float
     {
         if (in_array($asset, ['USDT', 'USDC', 'BUSD', 'FDUSD'])) return $amount;
         if ($amount == 0) return 0;
@@ -155,6 +180,7 @@ class DataSyncService
         $symbolInfoMap = collect($exchangeInfo['symbols'])->keyBy('symbol');
 
         $requestCount = 0;
+        $affectedAssets = [];
 
         foreach ($symbolsToSync as $symbol) {
             $info = $symbolInfoMap->get($symbol);
@@ -183,7 +209,9 @@ class DataSyncService
                     if (empty($trades)) break;
 
                     foreach ($trades as $trade) {
-                        $this->processSingleTrade($account, $trade, $info);
+                        if ($this->processSingleTrade($account, $trade, $info)) {
+                            $affectedAssets[] = $info['baseAsset'];
+                        }
                     }
 
                     if (count($trades) < 1000) {
@@ -198,9 +226,14 @@ class DataSyncService
                 }
             }
         }
+
+        $affectedAssets = array_unique($affectedAssets);
+        foreach ($affectedAssets as $asset) {
+            \App\Jobs\RecalculatePnlJob::dispatch($account->id, $asset);
+        }
     }
 
-    private function processSingleTrade(BinanceAccount $account, array $tradeData, array $info)
+    private function processSingleTrade(BinanceAccount $account, array $tradeData, array $info): bool
     {
         $baseAsset = $info['baseAsset'];
         $quoteAsset = $info['quoteAsset'];
@@ -241,12 +274,12 @@ class DataSyncService
                     'fee_usdt_value' => $feeUsdtValue,
                 ]);
             }
-            return;
+            return false;
         }
 
         DB::beginTransaction();
         try {
-            $trade = Trade::create([
+            Trade::create([
                 'account_id' => $account->id,
                 'symbol' => $tradeData['symbol'],
                 'base_asset' => $baseAsset,
@@ -264,75 +297,17 @@ class DataSyncService
                 'binance_order_id' => (string) $tradeData['orderId'],
             ]);
 
-            $holding = Holding::firstOrCreate(
+            Holding::firstOrCreate(
                 ['account_id' => $account->id, 'asset' => $baseAsset],
                 ['total_quantity' => 0, 'average_cost' => 0]
             );
 
-            if ($side === 'BUY') {
-                DB::table('trade_lots')->insert([
-                    'account_id' => $account->id,
-                    'asset' => $baseAsset,
-                    'trade_id' => $trade->id,
-                    'quantity' => $qty,
-                    'remaining_quantity' => $qty,
-                    'price' => $price,
-                    'usdt_value' => $usdtValue,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-                $oldQty = $holding->total_quantity;
-                $oldWac = $holding->average_cost;
-                $newWac = $oldQty + $qty > 0 ? (($oldQty * $oldWac) + $usdtValue) / ($oldQty + $qty) : 0;
-                
-                $holding->update([
-                    'average_cost' => $newWac,
-                    'total_quantity' => $oldQty + $qty
-                ]);
-            } else {
-                $wacPnl = ($this->calculateUsdtValue($quoteAsset, $price, $tradeData['time']) - $holding->average_cost) * $qty;
-                
-                $lifoPnl = 0;
-                $remainingToSell = $qty;
-
-                $lots = DB::table('trade_lots')
-                    ->where('account_id', $account->id)
-                    ->where('asset', $baseAsset)
-                    ->where('remaining_quantity', '>', 0)
-                    ->orderBy('trade_id', 'desc')
-                    ->get();
-
-                foreach ($lots as $lot) {
-                    if ($remainingToSell <= 0) break;
-                    $take = min($lot->remaining_quantity, $remainingToSell);
-                    
-                    $sellPriceUsdt = $this->calculateUsdtValue($quoteAsset, $price, $tradeData['time']);
-                    $buyPriceUsdt = $lot->quantity > 0 ? $lot->usdt_value / $lot->quantity : 0;
-
-                    $lifoPnl += ($sellPriceUsdt - $buyPriceUsdt) * $take;
-
-                    DB::table('trade_lots')->where('id', $lot->id)->update([
-                        'remaining_quantity' => $lot->remaining_quantity - $take
-                    ]);
-
-                    $remainingToSell -= $take;
-                }
-
-                $trade->update([
-                    'wac_pnl' => $wacPnl,
-                    'lifo_pnl' => $lifoPnl,
-                    'realized_pnl' => $wacPnl
-                ]);
-
-                $holding->update([
-                    'total_quantity' => max(0, $holding->total_quantity - $qty)
-                ]);
-            }
             DB::commit();
+            return true;
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error("Trade process error: " . $e->getMessage());
+            return false;
         }
     }
 

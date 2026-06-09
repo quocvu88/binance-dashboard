@@ -12,6 +12,7 @@ import Checkbox from 'primevue/checkbox';
 import Dialog from 'primevue/dialog';
 import { ref, onMounted } from 'vue';
 import axios from 'axios';
+import { formatCurrency, getPnLColorClass } from '@/utils/formatters';
 
 const props = defineProps({
     accounts: Array,
@@ -139,16 +140,15 @@ const saveSymbols = async () => {
         </template>
         <template #headerActions>
             <Button icon="pi pi-plus" label="Add Binance Account" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2" @click="openNewAccount" />
-            <Button icon="pi pi-sync" label="Sync All" outlined class="bg-white ml-2" />
         </template>
 
         <!-- KPI Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
                 <template #content>
                     <div class="flex items-center space-x-4">
                         <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center text-xl"><i class="pi pi-users"></i></div>
-                        <div><div class="text-sm text-slate-500 mb-1">Total Accounts</div><div class="text-2xl font-bold">{{ kpis.total_accounts }}</div></div>
+                        <div><div class="text-sm text-slate-500 mb-1">Total Accounts</div><div class="text-xl font-bold">{{ kpis.total_accounts }}</div></div>
                     </div>
                 </template>
             </Card>
@@ -156,15 +156,15 @@ const saveSymbols = async () => {
                 <template #content>
                     <div class="flex items-center space-x-4">
                         <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center text-xl"><i class="pi pi-check-circle"></i></div>
-                        <div><div class="text-sm text-slate-500 mb-1">Active Accounts</div><div class="text-2xl font-bold">{{ kpis.active_accounts }}</div></div>
+                        <div><div class="text-sm text-slate-500 mb-1">Active Accounts</div><div class="text-xl font-bold">{{ kpis.active_accounts }}</div></div>
                     </div>
                 </template>
             </Card>
             <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
                 <template #content>
                     <div class="flex items-center space-x-4">
-                        <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center text-xl"><i class="pi pi-wallet"></i></div>
-                        <div><div class="text-sm text-slate-500 mb-1">Total Value (USDT)</div><div class="text-xl font-bold">$ {{ kpis.total_portfolio_value.toLocaleString(undefined, {minimumFractionDigits: 2}) }}</div></div>
+                        <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center text-xl"><i class="pi pi-wallet"></i></div>
+                        <div><div class="text-sm text-slate-500 mb-1">Total Value</div><div class="text-xl font-bold">{{ formatCurrency(kpis.total_portfolio_value) }}</div></div>
                     </div>
                 </template>
             </Card>
@@ -172,7 +172,7 @@ const saveSymbols = async () => {
                 <template #content>
                     <div class="flex items-center space-x-4">
                         <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center text-xl"><i class="pi pi-chart-line"></i></div>
-                        <div><div class="text-sm text-slate-500 mb-1">Daily PnL</div><div class="text-xl font-bold" :class="kpis.total_daily_pnl >= 0 ? 'text-emerald-500' : 'text-red-500'">{{ kpis.total_daily_pnl >= 0 ? '+' : '' }} $ {{ Math.abs(kpis.total_daily_pnl).toLocaleString(undefined, {minimumFractionDigits: 2}) }}</div></div>
+                        <div><div class="text-sm text-slate-500 mb-1">Daily PnL</div><div class="text-xl font-bold" :class="getPnLColorClass(kpis.total_daily_pnl)">{{ formatCurrency(kpis.total_daily_pnl) }}</div></div>
                     </div>
                 </template>
             </Card>
@@ -181,6 +181,7 @@ const saveSymbols = async () => {
         <!-- Data Table -->
         <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 mb-6">
             <template #content>
+                <div class="overflow-x-auto">
                 <DataTable :value="accounts" stripedRows tableStyle="min-width: 50rem" class="text-sm">
                     <Column field="name" header="Account">
                         <template #body="slotProps">
@@ -205,8 +206,9 @@ const saveSymbols = async () => {
                             </div>
                         </template>
                     </Column>
-                    <Column field="total_value" header="Total Value (USDT)" bodyClass="font-medium text-right" headerClass="text-right">
-                        <template #body="slotProps">$ {{ slotProps.data.total_value.toLocaleString(undefined, {minimumFractionDigits: 2}) }}</template>
+                    <Column field="total_value" bodyClass="font-medium text-right" headerClass="text-right text-right-forced">
+                        <template #header><div class="w-full text-right">Total Value (USDT)</div></template>
+                        <template #body="slotProps"><div class="w-full text-right">$ {{ slotProps.data.total_value.toLocaleString(undefined, {minimumFractionDigits: 2}) }}</div></template>
                     </Column>
                     <Column field="sync_start_date" header="Sync Start Date">
                         <template #body="slotProps">{{ slotProps.data.sync_start_date || 'N/A' }}</template>
@@ -221,6 +223,7 @@ const saveSymbols = async () => {
                         </template>
                     </Column>
                 </DataTable>
+                </div>
             </template>
         </Card>
 

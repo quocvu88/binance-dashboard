@@ -5,6 +5,7 @@ import { Link } from '@inertiajs/vue3';
 // Navigation is now directly implemented in the template
 const isDark = ref(true);
 const isProfileMenuOpen = ref(false);
+const isSidebarOpen = ref(false);
 
 function toggleDarkMode() {
     isDark.value = !isDark.value;
@@ -19,6 +20,10 @@ function toggleProfileMenu() {
     isProfileMenuOpen.value = !isProfileMenuOpen.value;
 }
 
+function toggleSidebar() {
+    isSidebarOpen.value = !isSidebarOpen.value;
+}
+
 function closeMenu(e) {
     if (!e.target.closest('.profile-menu-container')) {
         isProfileMenuOpen.value = false;
@@ -31,8 +36,11 @@ onUnmounted(() => { document.removeEventListener('click', closeMenu); });
 
 <template>
     <div class="h-screen overflow-hidden bg-[#F8FAFC] dark:bg-[#0B0E14] text-slate-900 dark:text-slate-100 flex font-sans">
+        <!-- Mobile Sidebar Overlay -->
+        <div v-if="isSidebarOpen" class="fixed inset-0 bg-black/50 z-20 md:hidden" @click="toggleSidebar"></div>
+
         <!-- Sidebar -->
-        <aside class="w-64 bg-[#111827] dark:bg-[#0B0E14] flex-shrink-0 h-full text-slate-400 flex flex-col justify-between border-r border-slate-800 relative z-20">
+        <aside :class="['fixed md:relative z-30 w-64 bg-[#111827] dark:bg-[#0B0E14] flex-shrink-0 h-full text-slate-400 flex flex-col justify-between border-r border-slate-800 transition-transform duration-300', isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0']">
             <div>
                 <!-- Logo -->
                 <div class="h-20 flex items-center px-6 text-xl font-bold text-white">
@@ -48,9 +56,6 @@ onUnmounted(() => { document.removeEventListener('click', closeMenu); });
                     </Link>
                     <Link :href="route('portfolio')" class="flex items-center px-4 py-3 mb-1 rounded-xl transition-all duration-200" :class="route().current('portfolio') ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'">
                         <i class="pi pi-chart-pie mr-3 text-lg"></i><span class="font-medium text-[15px]">Portfolio</span>
-                    </Link>
-                    <Link href="#" class="flex items-center px-4 py-3 mb-1 rounded-xl transition-all duration-200 text-slate-400 hover:text-slate-200 hover:bg-slate-800">
-                        <i class="pi pi-database mr-3 text-lg"></i><span class="font-medium text-[15px]">Assets</span>
                     </Link>
                     <Link :href="route('trade-log')" class="flex items-center px-4 py-3 mb-1 rounded-xl transition-all duration-200" :class="route().current('trade-log') ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'">
                         <i class="pi pi-list mr-3 text-lg"></i><span class="font-medium text-[15px]">Trade Log</span>
@@ -120,13 +125,22 @@ onUnmounted(() => { document.removeEventListener('click', closeMenu); });
         </aside>
 
         <!-- Main Content -->
-        <div class="flex-1 flex flex-col h-screen overflow-hidden">
-            <!-- Header -->
-            <header class="h-20 flex items-center justify-between px-8 bg-white dark:bg-[#11141A] border-b border-gray-200 dark:border-slate-800">
-                <h1 class="text-2xl font-bold text-slate-800 dark:text-white">
+        <div class="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-[#0B0E14]">
+            
+            <!-- Mobile Header -->
+            <div class="md:hidden flex items-center justify-between p-4 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800">
+                <div class="text-lg font-bold flex items-center"><i class="pi pi-bolt text-yellow-500 mr-2"></i> Binance Manager</div>
+                <button @click="toggleSidebar" class="p-2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+                    <i class="pi pi-bars text-xl"></i>
+                </button>
+            </div>
+
+            <!-- Page Header -->
+            <header class="min-h-[5rem] py-4 sm:py-0 bg-white dark:bg-[#0B0E14] border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between px-4 sm:px-8 flex-shrink-0 gap-4 sm:gap-0">
+                <h1 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white">
                     <slot name="header" />
                 </h1>
-                <div class="flex items-center space-x-4">
+                <div class="w-full sm:w-auto flex items-center justify-end">
                     <slot name="headerActions" />
                 </div>
             </header>

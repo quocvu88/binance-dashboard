@@ -30,43 +30,48 @@ class PortfolioController extends Controller
 
         // 1. KPI Cards
         $totalPortfolioValue = $holdings->sum(function($h) { return $h->total_quantity * $h->current_price; });
-        $costBasis = $holdings->sum('cost_basis');
+        $costBasis = $holdings->sum(function($h) { return $h->total_quantity * $h->average_cost; });
         $unrealizedPnl = $totalPortfolioValue - $costBasis;
-        $realizedPnl = $holdings->sum('realized_pnl');
+        $realizedPnl = Trade::whereIn('account_id', $accountIds)->sum('realized_pnl');
         $totalPnl = $unrealizedPnl + $realizedPnl;
         
-        $winRate = 0; // Mock or calculate from trades
         $pnlPercent = $costBasis > 0 ? ($totalPnl / $costBasis) * 100 : 0;
 
         // 2. Portfolio List
-        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) {
+        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) use ($accountIds) {
             $totalQty = $items->sum('total_quantity');
-            $cost = $items->sum('cost_basis');
+            $cost = $items->sum(function($h) { return $h->total_quantity * $h->average_cost; });
             $avgCost = $totalQty > 0 ? $cost / $totalQty : 0;
             $currentPrice = $items->first()->current_price;
             $marketValue = $totalQty * $currentPrice;
             $unrealized = $marketValue - $cost;
-            $realized = $items->sum('realized_pnl');
+            $realized = Trade::whereIn('account_id', $accountIds)->where('base_asset', $asset)->sum('realized_pnl');
             $total = $unrealized + $realized;
             
             return [
                 'asset' => $asset,
-                'icon' => 'pi pi-circle-fill', // Placeholder icon
-                'account' => 'Multiple', // If grouped
-                'type' => 'Spot',
                 'total_quantity' => $totalQty,
                 'average_cost' => $avgCost,
                 'current_price' => $currentPrice,
                 'market_value' => $marketValue,
                 'total_pnl' => $total,
+                'realized_pnl' => $realized,
+                'unrealized_pnl' => $unrealized,
                 'pnl_percent' => $cost > 0 ? ($total / $cost) * 100 : 0,
             ];
         })->values();
 
         // 3. Charts
-        $allocationGroups = $portfolioList->sortByDesc('market_value')->take(5);
-        $allocationLabels = $allocationGroups->pluck('asset')->toArray();
-        $allocationSeries = $allocationGroups->pluck('market_value')->toArray();
+        $assetGroups = $portfolioList->sortByDesc('market_value')->take(5);
+        $allocationLabels = $assetGroups->pluck('asset')->toArray();
+        $allocationSeries = $assetGroups->pluck('market_value')->toArray();
+
+        $spotValue = $holdings->sum(function($h) { return $h->spot_quantity * $h->current_price; });
+        $flexValue = $holdings->sum(function($h) { return $h->flexible_quantity * $h->current_price; });
+        $lockedValue = $holdings->sum(function($h) { return $h->locked_quantity * $h->current_price; });
+
+        $compositionLabels = ['Spot', 'Flexible Earn', 'Locked Earn'];
+        $compositionSeries = [$spotValue, $flexValue, $lockedValue];
 
         $pnlGroups = $portfolioList->sortByDesc('total_pnl')->take(5);
         $pnlLabels = $pnlGroups->pluck('asset')->toArray();
@@ -74,7 +79,7 @@ class PortfolioController extends Controller
 
         return Inertia::render('Portfolio', [
             'accounts' => BinanceAccount::where('status', 'Active')->select('id', 'name')->get(),
-            'assets' => ['All Assets', 'BTC', 'ETH', 'SOL', 'BNB'],
+            'assets' => ['All Assets', ...$portfolioList->pluck('asset')->toArray()],
             'filters' => [
                 'account_id' => $accountId,
                 'asset' => $assetFilter,
@@ -84,11 +89,14 @@ class PortfolioController extends Controller
                 'cost_basis' => round($costBasis, 2),
                 'total_pnl' => round($totalPnl, 2),
                 'pnl_percent' => round($pnlPercent, 2),
-                'win_rate' => 55.4, // mock
+                'realized_pnl' => round($realizedPnl, 2),
+                'unrealized_pnl' => round($unrealizedPnl, 2),
             ],
             'charts' => [
                 'allocation_labels' => $allocationLabels,
                 'allocation_series' => $allocationSeries,
+                'composition_labels' => $compositionLabels,
+                'composition_series' => $compositionSeries,
                 'pnl_labels' => $pnlLabels,
                 'pnl_series' => $pnlSeries,
             ],
@@ -101,23 +109,33 @@ class PortfolioController extends Controller
         $asset = strtoupper($asset);
         $accountIds = BinanceAccount::where('status', 'Active')->pluck('id');
         
-        $holdings = Holding::where('asset', $asset)->whereIn('account_id', $accountIds)->get();
+        $holdings = Holding::with('account')->where('asset', $asset)->whereIn('account_id', $accountIds)->get();
         if ($holdings->isEmpty()) {
             return redirect()->route('portfolio');
         }
 
         $totalQty = $holdings->sum('total_quantity');
-        $costBasis = $holdings->sum('cost_basis');
+        $costBasis = $holdings->sum(function($h) { return $h->total_quantity * $h->average_cost; });
         $avgCost = $totalQty > 0 ? $costBasis / $totalQty : 0;
         $currentPrice = $holdings->first()->current_price;
         $marketValue = $totalQty * $currentPrice;
-        $realizedPnl = $holdings->sum('realized_pnl');
+        $realizedPnl = Trade::where('base_asset', $asset)->whereIn('account_id', $accountIds)->sum('realized_pnl');
         $unrealizedPnl = $marketValue - $costBasis;
         $totalPnl = $realizedPnl + $unrealizedPnl;
         $pnlPercent = $costBasis > 0 ? ($totalPnl / $costBasis) * 100 : 0;
         
+        $holdingDetails = $holdings->map(function($h) {
+            return [
+                'account' => $h->account->name,
+                'spot_quantity' => $h->spot_quantity,
+                'flexible_quantity' => $h->flexible_quantity,
+                'locked_quantity' => $h->locked_quantity,
+                'total_quantity' => $h->total_quantity,
+            ];
+        });
+
         // Trades
-        $trades = Trade::where('base_asset', $asset)->whereIn('account_id', $accountIds)->orderBy('trade_time', 'desc')->take(10)->get();
+        $trades = Trade::where('base_asset', $asset)->whereIn('account_id', $accountIds)->orderBy('trade_time', 'desc')->take(20)->get();
         $transactions = $trades->map(function($t) {
             return [
                 'date' => $t->trade_time->format('d/m/Y H:i'),
@@ -158,6 +176,7 @@ class PortfolioController extends Controller
                 'unrealized_pnl' => round($unrealizedPnl, 2),
                 'total_trades' => Trade::where('base_asset', $asset)->count(),
             ],
+            'holding_details' => $holdingDetails,
             'charts' => [
                 'price_categories' => $priceCategories,
                 'price_series' => $priceSeries,

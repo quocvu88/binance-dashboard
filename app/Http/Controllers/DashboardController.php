@@ -67,8 +67,15 @@ class DashboardController extends Controller
         $allocationLabels = $allocationGroups->keys()->toArray();
         $allocationSeries = $allocationGroups->values()->toArray();
 
+        // Pre-fetch Earn Rewards
+        $earnRewardsSummary = \App\Models\EarnReward::whereIn('account_id', $accountIds)
+            ->selectRaw('asset, SUM(amount) as total_amount, SUM(usdt_value) as total_usdt')
+            ->groupBy('asset')
+            ->get()
+            ->keyBy('asset');
+
         // 4. Portfolio List
-        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) use ($accountIds) {
+        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) use ($accountIds, $earnRewardsSummary) {
             $totalQty = $items->sum('total_quantity');
             $cost = $items->sum(function($h) { return $h->total_quantity * $h->average_cost; });
             $avgCost = $totalQty > 0 ? $cost / $totalQty : 0;
@@ -77,6 +84,10 @@ class DashboardController extends Controller
             $unrealized = $marketValue - $cost;
             $realized = Trade::whereIn('account_id', $accountIds)->where('base_asset', $asset)->sum('realized_pnl');
             $total = $unrealized + $realized;
+            
+            $earnData = $earnRewardsSummary->get($asset);
+            $earnAmount = $earnData ? (float) $earnData->total_amount : 0;
+            $earnUsdt = $earnData ? (float) $earnData->total_usdt : 0;
             
             return [
                 'asset' => $asset,
@@ -87,6 +98,8 @@ class DashboardController extends Controller
                 'market_value' => $marketValue,
                 'total_pnl' => $total,
                 'pnl_percent' => $cost > 0 ? ($total / $cost) * 100 : 0,
+                'earn_amount' => $earnAmount,
+                'earn_usdt' => $earnUsdt,
             ];
         })->values();
 
@@ -106,6 +119,9 @@ class DashboardController extends Controller
             ];
         })->sortByDesc('total_value')->values();
 
+        // Fetch overall Earn Rewards sum for KPI
+        $totalEarnUsdt = \App\Models\EarnReward::whereIn('account_id', $accountIds)->sum('usdt_value');
+
         return Inertia::render('Dashboard', [
             'accounts' => BinanceAccount::where('status', 'Active')->select('id', 'name')->get(),
             'all_accounts_summary' => $allAccountsSummary,
@@ -119,6 +135,7 @@ class DashboardController extends Controller
                 'unrealized_pnl' => round($unrealizedPnl, 2),
                 'cost_basis' => round($costBasis, 2),
                 'total_fees' => round($totalFees, 2),
+                'total_earn_rewards' => round($totalEarnUsdt, 2),
             ],
             'charts' => [
                 'categories' => $chartCategories,

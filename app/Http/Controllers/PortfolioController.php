@@ -37,8 +37,18 @@ class PortfolioController extends Controller
         
         $pnlPercent = $costBasis > 0 ? ($totalPnl / $costBasis) * 100 : 0;
 
+        // Pre-fetch Earn Rewards
+        $earnRewardsSummary = \App\Models\EarnReward::whereIn('account_id', $accountIds);
+        if ($assetFilter !== 'All Assets') {
+            $earnRewardsSummary->where('asset', $assetFilter);
+        }
+        $earnRewardsSummary = $earnRewardsSummary->selectRaw('asset, SUM(amount) as total_amount, SUM(usdt_value) as total_usdt')
+            ->groupBy('asset')
+            ->get()
+            ->keyBy('asset');
+
         // 2. Portfolio List
-        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) use ($accountIds) {
+        $portfolioList = $holdings->groupBy('asset')->map(function ($items, $asset) use ($accountIds, $earnRewardsSummary) {
             $totalQty = $items->sum('total_quantity');
             $cost = $items->sum(function($h) { return $h->total_quantity * $h->average_cost; });
             $avgCost = $totalQty > 0 ? $cost / $totalQty : 0;
@@ -47,6 +57,10 @@ class PortfolioController extends Controller
             $unrealized = $marketValue - $cost;
             $realized = Trade::whereIn('account_id', $accountIds)->where('base_asset', $asset)->sum('realized_pnl');
             $total = $unrealized + $realized;
+            
+            $earnData = $earnRewardsSummary->get($asset);
+            $earnAmount = $earnData ? (float) $earnData->total_amount : 0;
+            $earnUsdt = $earnData ? (float) $earnData->total_usdt : 0;
             
             return [
                 'asset' => $asset,
@@ -58,6 +72,8 @@ class PortfolioController extends Controller
                 'realized_pnl' => $realized,
                 'unrealized_pnl' => $unrealized,
                 'pnl_percent' => $cost > 0 ? ($total / $cost) * 100 : 0,
+                'earn_amount' => $earnAmount,
+                'earn_usdt' => $earnUsdt,
             ];
         })->values();
 

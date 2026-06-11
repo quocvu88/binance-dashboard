@@ -126,30 +126,6 @@ class DataSyncService
                 ]);
             }
         }
-
-        $this->syncPrices();
-    }
-
-    public function syncPrices()
-    {
-        try {
-            $tickers = collect($this->binance->getTickerPrice())->keyBy('symbol');
-            $holdings = Holding::all();
-            
-            foreach ($holdings as $holding) {
-                $asset = $holding->asset;
-                if (in_array($asset, ['USDT', 'USDC', 'BUSD', 'FDUSD', 'VND'])) {
-                    $holding->update(['current_price' => 1.0]);
-                } else {
-                    $symbol = $asset . 'USDT';
-                    if ($tickers->has($symbol)) {
-                        $holding->update(['current_price' => (float) $tickers->get($symbol)['price']]);
-                    }
-                }
-            }
-        } catch (\Exception $e) {
-            Log::error("Failed to sync prices: " . $e->getMessage());
-        }
     }
 
     public function calculateUsdtValue(string $asset, float $amount, int $timestampMs): float
@@ -367,33 +343,142 @@ class DataSyncService
     {
         if (!$this->initForAccount($account)) return;
 
-        $lastReward = DB::table('earn_rewards')->where('account_id', $account->id)->orderBy('reward_time', 'desc')->first();
-        $startTime = $lastReward ? Carbon::parse($lastReward->reward_time)->timestamp * 1000 + 1 : null;
+        // Loop constraints
+        $endTime = time() * 1000;
+        $startTimeLimit = strtotime('2021-01-01') * 1000; // Binance Simple Earn launched roughly around then or later
+        
+        $lastReward = \App\Models\EarnReward::where('account_id', $account->id)->orderBy('reward_time', 'desc')->first();
+        if ($lastReward) {
+            $startTimeLimit = max($startTimeLimit, $lastReward->reward_time->timestamp * 1000 + 1);
+        }
 
-        try {
-            $this->processEarnRecords($account, $this->binance->getFlexibleEarnRewards($startTime), 'Flexible');
-        } catch (\Exception $e) {}
+        $this->syncEarnRewardsLoop($account, 'Flexible', $endTime, $startTimeLimit);
+        $this->syncEarnRewardsLoop($account, 'Locked', $endTime, $startTimeLimit);
+        
+        $this->syncEarnBaseRewards($account);
+    }
 
+    private function syncEarnBaseRewards(BinanceAccount $account)
+    {
         try {
-            $this->processEarnRecords($account, $this->binance->getLockedEarnRewards($startTime), 'Locked');
-        } catch (\Exception $e) {}
+            // Flexible Base
+            $flex = $this->binance->getSimpleEarnFlexiblePositions();
+            $flexTotals = [];
+            foreach ($flex['rows'] ?? [] as $row) {
+                $asset = $row['asset'];
+                $apiTotal = (float)$row['cumulativeTotalRewards'];
+                if ($apiTotal > 0) {
+                    $flexTotals[$asset] = ($flexTotals[$asset] ?? 0) + $apiTotal;
+                }
+            }
+
+            foreach ($flexTotals as $asset => $apiTotal) {
+                $dbTotal = \App\Models\EarnReward::where('account_id', $account->id)
+                    ->where('asset', $asset)
+                    ->where('type', 'like', 'Flexible%')
+                    ->where('type', '!=', 'Flexible Base')
+                    ->sum('amount');
+                
+                if ($apiTotal > $dbTotal && ($apiTotal - $dbTotal) > 0.00000001) {
+                    $diff = $apiTotal - $dbTotal;
+                    $oldest = \App\Models\EarnReward::where('account_id', $account->id)
+                        ->where('asset', $asset)
+                        ->orderBy('reward_time', 'asc')
+                        ->first();
+                        
+                    $rewardTimeMs = $oldest ? ($oldest->reward_time->timestamp * 1000 - 1000) : (time() * 1000 - (180 * 24 * 60 * 60 * 1000));
+                    $usdtValue = $this->calculateUsdtValue($asset, $diff, $rewardTimeMs);
+                    
+                    \App\Models\EarnReward::updateOrCreate(
+                        ['account_id' => $account->id, 'asset' => $asset, 'type' => 'Flexible Base'],
+                        ['amount' => $diff, 'usdt_value' => $usdtValue, 'reward_time' => Carbon::createFromTimestampMs($rewardTimeMs)]
+                    );
+                }
+            }
+
+            // Locked Base
+            $locked = $this->binance->getSimpleEarnLockedPositions();
+            $lockedTotals = [];
+            foreach ($locked['rows'] ?? [] as $row) {
+                $asset = $row['asset'];
+                $apiTotal = (float)($row['rewardAmt'] ?? 0);
+                if ($apiTotal > 0) {
+                    $lockedTotals[$asset] = ($lockedTotals[$asset] ?? 0) + $apiTotal;
+                }
+            }
+
+            foreach ($lockedTotals as $asset => $apiTotal) {
+                $dbTotal = \App\Models\EarnReward::where('account_id', $account->id)
+                    ->where('asset', $asset)
+                    ->where('type', 'like', 'Locked%')
+                    ->where('type', '!=', 'Locked Base')
+                    ->sum('amount');
+                
+                if ($apiTotal > $dbTotal && ($apiTotal - $dbTotal) > 0.00000001) {
+                    $diff = $apiTotal - $dbTotal;
+                    $oldest = \App\Models\EarnReward::where('account_id', $account->id)
+                        ->where('asset', $asset)
+                        ->orderBy('reward_time', 'asc')
+                        ->first();
+                        
+                    $rewardTimeMs = $oldest ? ($oldest->reward_time->timestamp * 1000 - 1000) : (time() * 1000 - (180 * 24 * 60 * 60 * 1000));
+                    $usdtValue = $this->calculateUsdtValue($asset, $diff, $rewardTimeMs);
+                    
+                    \App\Models\EarnReward::updateOrCreate(
+                        ['account_id' => $account->id, 'asset' => $asset, 'type' => 'Locked Base'],
+                        ['amount' => $diff, 'usdt_value' => $usdtValue, 'reward_time' => Carbon::createFromTimestampMs($rewardTimeMs)]
+                    );
+                }
+            }
+        } catch (\Exception $e) {
+            Log::error("Earn Base sync error: " . $e->getMessage());
+        }
+    }
+
+    private function syncEarnRewardsLoop(BinanceAccount $account, string $type, int $endTime, int $startTimeLimit)
+    {
+        $currentEndTime = $endTime;
+        while ($currentEndTime > $startTimeLimit) {
+            // Binance allows up to 6 months per request for some endpoints, let's use 30 days to be safe
+            $currentStartTime = max($currentEndTime - (30 * 24 * 60 * 60 * 1000), $startTimeLimit);
+
+            try {
+                $response = $type === 'Flexible' 
+                    ? $this->binance->getFlexibleEarnRewards($currentStartTime, $currentEndTime)
+                    : $this->binance->getLockedEarnRewards($currentStartTime, $currentEndTime);
+                
+                $this->processEarnRecords($account, $response, $type);
+            } catch (\Exception $e) {
+                Log::error("Earn rewards sync error ($type): " . $e->getMessage());
+            }
+
+            $currentEndTime = $currentStartTime - 1;
+            usleep(200000); // Prevent rate limit
+        }
     }
 
     private function processEarnRecords(BinanceAccount $account, $response, $type)
     {
         $rows = $response['rows'] ?? [];
         foreach ($rows as $row) {
-            DB::table('earn_rewards')->updateOrInsert(
+            $rewardTimeMs = $row['time'];
+            $asset = $row['asset'];
+            $amount = $row['rewards'] ?? $row['amount'] ?? 0;
+            $rewardType = $type . (isset($row['type']) ? ' ' . $row['type'] : '');
+
+            // Convert to USDT
+            $usdtValue = $this->calculateUsdtValue($asset, $amount, $rewardTimeMs);
+
+            \App\Models\EarnReward::updateOrCreate(
                 [
                     'account_id' => $account->id,
-                    'asset' => $row['asset'],
-                    'type' => $type,
-                    'reward_time' => Carbon::createFromTimestampMs($row['time']),
+                    'asset' => $asset,
+                    'type' => $rewardType,
+                    'reward_time' => Carbon::createFromTimestampMs($rewardTimeMs),
                 ],
                 [
-                    'amount' => $row['rewards'],
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                    'amount' => $amount,
+                    'usdt_value' => $usdtValue,
                 ]
             );
         }

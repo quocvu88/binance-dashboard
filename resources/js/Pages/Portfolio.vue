@@ -231,6 +231,15 @@ const compositionSeries = computed(() => props.charts.composition_series);
                             </div>
                         </template>
                     </Column>
+                    <Column field="earn_usdt" bodyClass="text-right" headerClass="text-right" sortable>
+                        <template #header><div class="w-full text-right text-purple-600 dark:text-purple-400">Earn Rewards</div></template>
+                        <template #body="slotProps">
+                            <div class="w-full text-right">
+                                <div class="font-medium text-purple-600 dark:text-purple-400">{{ formatCurrency(slotProps.data.earn_usdt) }}</div>
+                                <div class="text-[10px] text-slate-400" v-if="slotProps.data.earn_amount > 0">+{{ formatNumber(slotProps.data.earn_amount, {minDecimals: 4}) }} {{ slotProps.data.asset }}</div>
+                            </div>
+                        </template>
+                    </Column>
                     <Column field="total_pnl" bodyClass="text-right font-bold" headerClass="text-right" sortable>
                         <template #header><div class="w-full text-right">Total PnL</div></template>
                         <template #body="slotProps">

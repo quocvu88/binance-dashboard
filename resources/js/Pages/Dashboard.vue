@@ -122,7 +122,7 @@ const allocationSeries = computed(() => props.charts.allocation_series);
                 </template>
             </Card>
 
-            <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 md:col-span-2">
+            <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
                 <template #content>
                     <div class="flex items-center justify-between text-xs text-slate-500 mb-2">
                         <div class="flex items-center gap-2">
@@ -130,12 +130,25 @@ const allocationSeries = computed(() => props.charts.allocation_series);
                         </div>
                     </div>
                     <div class="flex items-baseline gap-2 justify-end">
-                        <div class="text-2xl font-bold" :class="getPnLColorClass(props.kpis.total_pnl)">
+                        <div class="text-xl font-bold" :class="getPnLColorClass(props.kpis.total_pnl)">
                             {{ formatCurrency(props.kpis.total_pnl) }}
                         </div>
-                        <div class="text-sm font-medium" :class="getPnLColorClass(props.kpis.total_pnl)">
-                            {{ props.kpis.cost_basis > 0 ? (props.kpis.total_pnl > 0 ? '+' : '') + ((props.kpis.total_pnl / props.kpis.cost_basis) * 100).toFixed(2) + '%' : '0.00%' }}
+                    </div>
+                    <div class="text-xs font-medium text-right mt-1" :class="getPnLColorClass(props.kpis.total_pnl)">
+                        {{ props.kpis.cost_basis > 0 ? (props.kpis.total_pnl > 0 ? '+' : '') + ((props.kpis.total_pnl / props.kpis.cost_basis) * 100).toFixed(2) + '%' : '0.00%' }}
+                    </div>
+                </template>
+            </Card>
+
+            <Card class="bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700">
+                <template #content>
+                    <div class="flex items-center justify-between text-xs text-slate-500 mb-2">
+                        <div class="flex items-center gap-2">
+                            <i class="pi pi-gift text-purple-500"></i> Earn Rewards
                         </div>
+                    </div>
+                    <div class="text-xl font-bold text-right text-purple-600 dark:text-purple-400">
+                        {{ formatCurrency(props.kpis.total_earn_rewards) }}
                     </div>
                 </template>
             </Card>
@@ -254,16 +267,26 @@ const allocationSeries = computed(() => props.charts.allocation_series);
                 </template>
                 <template #content>
                     <div class="space-y-4 max-h-[250px] overflow-y-auto pr-2">
+                        <!-- Column Headers -->
+                        <div class="flex justify-between items-center text-xs text-slate-400 pb-2 border-b border-slate-100">
+                            <div class="w-[30%]">Asset</div>
+                            <div class="w-[25%] text-right">Market Value</div>
+                            <div class="w-[25%] text-right">Earn Rewards</div>
+                            <div class="w-[20%] text-right">PnL %</div>
+                        </div>
                         <div v-for="item in topAssets" :key="item.asset" class="flex justify-between items-center text-sm border-b border-slate-50 pb-2 last:border-0">
-                            <div class="flex items-center gap-3 w-1/3">
+                            <div class="flex items-center gap-3 w-[30%]">
                                 <TokenIcon :asset="item.asset" size="md" />
                                 <div class="font-medium">{{ item.asset }}</div>
                             </div>
-                            <div class="w-1/3 text-right">
+                            <div class="w-[25%] text-right">
                                 <div>{{ formatCurrency(item.market_value) }}</div>
-                                <div class="text-xs text-slate-400">{{ formatNumber(item.total_quantity, {minDecimals: 4}) }}</div>
+                                <div class="text-[10px] text-slate-400">{{ formatNumber(item.total_quantity, {minDecimals: 4}) }}</div>
                             </div>
-                            <div class="w-1/3 text-right font-medium" :class="getPnLColorClass(item.pnl_percent)">
+                            <div class="w-[25%] text-right text-purple-600 dark:text-purple-400 font-medium">
+                                {{ formatCurrency(item.earn_usdt) }}
+                            </div>
+                            <div class="w-[20%] text-right font-medium" :class="getPnLColorClass(item.pnl_percent)">
                                 {{ item.pnl_percent > 0 ? '+' : '' }}{{ item.pnl_percent.toFixed(2) }}%
                             </div>
                         </div>

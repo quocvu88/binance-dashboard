@@ -127,31 +127,31 @@ class BinanceService
         return $this->request('GET', '/sapi/v1/capital/deposit/hisrec', $params, true);
     }
 
-    public function getFlexibleEarnRewards(?int $startTime = null)
+    public function getFlexibleEarnRewards(?int $startTime = null, ?int $endTime = null)
     {
         $params = ['size' => 100];
-        if ($startTime) {
-            $params['startTime'] = $startTime;
-        }
+        if ($startTime) $params['startTime'] = $startTime;
+        if ($endTime) $params['endTime'] = $endTime;
         return $this->request('GET', '/sapi/v1/simple-earn/flexible/history/rewardsRecord', $params, true);
     }
 
-    public function getLockedEarnRewards(?int $startTime = null)
+    public function getLockedEarnRewards(?int $startTime = null, ?int $endTime = null)
     {
         $params = ['size' => 100];
-        if ($startTime) {
-            $params['startTime'] = $startTime;
-        }
+        if ($startTime) $params['startTime'] = $startTime;
+        if ($endTime) $params['endTime'] = $endTime;
         return $this->request('GET', '/sapi/v1/simple-earn/locked/history/rewardsRecord', $params, true);
     }
 
-    public function getTickerPrice(?string $symbol = null)
+    public function getTickerPrice($symbolOrSymbols = null)
     {
         $params = [];
-        if ($symbol) {
-            $params['symbol'] = $symbol;
+        if (is_array($symbolOrSymbols)) {
+            $params['symbols'] = json_encode($symbolOrSymbols);
+        } elseif (is_string($symbolOrSymbols)) {
+            $params['symbol'] = $symbolOrSymbols;
         }
-        return $this->request('get', '/api/v3/ticker/price', $params);
+        return $this->request('GET', '/api/v3/ticker/price', $params);
     }
 
     public function getHistoricalKline(string $symbol, int $startTime, string $interval = '1m')

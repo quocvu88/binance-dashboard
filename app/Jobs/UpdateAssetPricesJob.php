@@ -39,36 +39,56 @@ class UpdateAssetPricesJob implements ShouldQueue
         ]);
 
         try {
-            $tickers = collect($binance->getTickerPrice())->keyBy('symbol');
-            
             $now = now();
+            
+            // Handle Stablecoins directly without API
+            $stablecoins = ['USDT', 'USDC', 'BUSD', 'FDUSD', 'VND', 'EUR'];
+            $cryptoAssets = $assets->diff($stablecoins)->values()->toArray();
 
-            foreach ($assets as $asset) {
-                if (in_array($asset, ['USDT', 'USDC', 'FDUSD', 'BUSD'])) {
-                    $price = 1;
-                } else {
-                    $symbol = $asset . 'USDT';
-                    $ticker = $tickers->get($symbol);
-                    if (!$ticker) {
-                        Log::warning("Could not find ticker for $symbol");
-                        continue;
-                    }
-                    $price = (float) $ticker['price'];
+            foreach ($stablecoins as $stable) {
+                if ($assets->contains($stable)) {
+                    AssetPrice::updateOrCreate(
+                        ['asset' => $stable, 'recorded_at' => clone $now->startOfHour()],
+                        ['price' => 1.0]
+                    );
+                    Holding::where('asset', $stable)->update(['current_price' => 1.0]);
                 }
+            }
 
-                // Update AssetPrice history
-                AssetPrice::updateOrCreate(
-                    [
-                        'asset' => $asset,
-                        'recorded_at' => clone $now->startOfHour(), // Keep 1 record per hour
-                    ],
-                    [
-                        'price' => $price,
-                    ]
-                );
+            if (empty($cryptoAssets)) {
+                $log->update(['status' => 'Success', 'completed_at' => now()]);
+                return;
+            }
 
-                // Update Holdings current_price
-                Holding::where('asset', $asset)->update(['current_price' => $price]);
+            // Group into batches of 50
+            $batches = array_chunk($cryptoAssets, 50);
+
+            foreach ($batches as $batch) {
+                $symbols = array_map(function($asset) {
+                    return $asset . 'USDT';
+                }, $batch);
+
+                try {
+                    $prices = $binance->getTickerPrice($symbols);
+                    
+                    if (is_array($prices)) {
+                        foreach ($prices as $priceData) {
+                            $symbol = $priceData['symbol'];
+                            $price = (float) $priceData['price'];
+                            $asset = str_replace('USDT', '', $symbol);
+                            
+                            AssetPrice::updateOrCreate(
+                                ['asset' => $asset, 'recorded_at' => clone $now->startOfHour()],
+                                ['price' => $price]
+                            );
+                            Holding::where('asset', $asset)->update(['current_price' => $price]);
+                        }
+                    }
+                } catch (\Exception $e) {
+                    Log::error("Failed to sync price batch: " . $e->getMessage());
+                }
+                
+                usleep(100000); // 100ms delay between batches
             }
 
             $log->update([

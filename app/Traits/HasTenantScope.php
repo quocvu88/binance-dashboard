@@ -17,19 +17,22 @@ trait HasTenantScope
             // This allows console commands (like cron jobs) to query all data without restrictions.
             if (auth()->check()) {
                 $table = (new static)->getTable();
+                $userId = auth()->id();
                 
                 if ($table === 'binance_accounts') {
                     // For the accounts table itself, filter by the user_id column.
-                    $builder->where($table . '.user_id', auth()->id());
+                    $builder->where($table . '.user_id', $userId);
                 } else {
-                    // For other tables, filter by account_id that belong to the current user.
-                    // We must use withoutGlobalScopes to avoid infinite loops or recursion if BinanceAccount 
-                    // also uses this trait, although just querying it is fine since the scope applies cleanly.
-                    $accountIds = BinanceAccount::withoutGlobalScopes()
-                                    ->where('user_id', auth()->id())
-                                    ->pluck('id');
+                    // Cache the account IDs statically to prevent redundant DB queries on every single Eloquent call.
+                    static $cachedAccountIds = [];
                     
-                    $builder->whereIn($table . '.account_id', $accountIds);
+                    if (!isset($cachedAccountIds[$userId])) {
+                        $cachedAccountIds[$userId] = BinanceAccount::withoutGlobalScopes()
+                                        ->where('user_id', $userId)
+                                        ->pluck('id');
+                    }
+                    
+                    $builder->whereIn($table . '.account_id', $cachedAccountIds[$userId]);
                 }
             }
         });

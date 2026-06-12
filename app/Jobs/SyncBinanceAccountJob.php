@@ -44,6 +44,7 @@ class SyncBinanceAccountJob implements ShouldQueue
             $syncService->syncTrades($account);
             $syncService->syncP2PHistory($account);
             $syncService->syncCryptoTransfers($account);
+            $syncService->syncAssetTransactions($account); // ADDED: Swaps, Dust, Airdrops
             $syncService->syncEarnRewards($account);
 
             $account->update(['last_sync_at' => now()]);

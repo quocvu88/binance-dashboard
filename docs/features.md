@@ -16,6 +16,10 @@
 - **Earn Rewards (Hybrid Sync)**: Thu thập lịch sử trả lãi (Rewards) bằng cách kết hợp:
   - *History Fetch*: Quét lùi thời gian lịch sử trả lãi theo từng ngày trong giới hạn 6 tháng của Binance.
   - *Base Catch-up*: Bù đắp số dư lợi nhuận từ trước 6 tháng bằng cách chênh lệch Total Cumulative từ API. Quy đổi tất cả ra tỷ giá USDT tại thời điểm trả thưởng.
+- **Miscellaneous Inflows (Swaps, Dust, Airdrops)**: Truy vết toàn bộ các nguồn thu phụ/thay đổi phụ của tài khoản để giải thích nguồn gốc của các đồng coin:
+  - *Convert Trade Flow*: Quá trình quy đổi/swap coin trực tiếp trên sàn.
+  - *Dust to BNB*: Lịch sử gom tiền lẻ/số dư siêu nhỏ thành BNB.
+  - *Asset Dividends*: Lịch sử nhận coin miễn phí từ Airdrop, Launchpool, hoặc Tiền Hoa hồng giới thiệu (Commission).
 
 ## 3. Hệ thống Định giá Toàn cầu (Global Price Batching)
 - **Cập nhật Giá tập trung (`UpdateAssetPricesJob`)**: Hệ thống tự động gom (batch) tất cả các đồng coin mà người dùng đang nắm giữ thành nhóm 50 coin để gọi API của Binance.

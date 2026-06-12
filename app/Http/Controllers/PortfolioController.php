@@ -152,8 +152,10 @@ class PortfolioController extends Controller
 
         // Trades
         $trades = Trade::where('base_asset', $asset)->whereIn('account_id', $accountIds)->orderBy('trade_time', 'desc')->take(20)->get();
-        $transactions = $trades->map(function($t) {
+        $tradeTransactions = $trades->map(function($t) {
             return [
+                'type' => 'TRADE',
+                'raw_time' => $t->trade_time->timestamp,
                 'date' => $t->trade_time->format('d/m/Y H:i'),
                 'side' => $t->side,
                 'qty' => $t->quantity,
@@ -162,8 +164,48 @@ class PortfolioController extends Controller
                 'fee' => $t->fee_usdt_value,
                 'realized' => $t->realized_pnl,
                 'cumulative' => $t->cumulative_cost,
+                'info' => '',
             ];
         });
+
+        // Other Inflows (Convert, Dust, Dividend)
+        $assetTransactions = \App\Models\AssetTransaction::where('asset', $asset)->whereIn('account_id', $accountIds)->orderBy('transaction_time', 'desc')->take(20)->get();
+        $otherTransactions = $assetTransactions->map(function($t) {
+            $typeLabel = strtoupper($t->type);
+            $sideLabel = $t->side;
+            $infoStr = '';
+            
+            if ($t->type === 'convert') {
+                $infoStr = $t->side === 'IN' 
+                    ? "From {$t->info['fromAmount']} {$t->info['fromAsset']}" 
+                    : "To {$t->info['toAmount']} {$t->info['toAsset']}";
+            } elseif ($t->type === 'dust') {
+                $infoStr = $t->side === 'IN' 
+                    ? "From {$t->info['fromAsset']}" 
+                    : "To BNB";
+            } elseif ($t->type === 'dividend') {
+                $infoStr = $t->info['enInfo'] ?? 'Reward';
+            }
+
+            return [
+                'type' => $typeLabel,
+                'raw_time' => $t->transaction_time->timestamp,
+                'date' => $t->transaction_time->format('d/m/Y H:i'),
+                'side' => $sideLabel,
+                'qty' => $t->amount,
+                'price' => $t->usdt_value ? ($t->usdt_value / $t->amount) : 0,
+                'quote' => $t->usdt_value ?? 0, // Approx quote
+                'fee' => 0,
+                'realized' => 0,
+                'cumulative' => 0,
+                'info' => $infoStr,
+            ];
+        });
+
+        $transactions = $tradeTransactions->concat($otherTransactions)
+            ->sortByDesc('raw_time')
+            ->take(20)
+            ->values();
 
         // Historical Prices
         $prices = AssetPrice::where('asset', $asset)

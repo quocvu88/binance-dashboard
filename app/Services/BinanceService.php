@@ -127,6 +127,31 @@ class BinanceService
         return $this->request('GET', '/sapi/v1/capital/deposit/hisrec', $params, true);
     }
 
+    public function getAssetDividend(?int $startTime = null, ?int $endTime = null, int $limit = 500)
+    {
+        $params = ['limit' => $limit];
+        if ($startTime) $params['startTime'] = $startTime;
+        if ($endTime) $params['endTime'] = $endTime;
+        return $this->request('GET', '/sapi/v1/asset/assetDividend', $params, true);
+    }
+
+    public function getConvertTradeHistory(?int $startTime = null, ?int $endTime = null, int $limit = 1000)
+    {
+        $params = ['limit' => $limit];
+        if ($startTime) $params['startTime'] = $startTime;
+        if ($endTime) $params['endTime'] = $endTime;
+        return $this->request('GET', '/sapi/v1/convert/tradeFlow', $params, true);
+    }
+
+    public function getDustLog(?int $startTime = null, ?int $endTime = null)
+    {
+        $params = [];
+        if ($startTime) $params['startTime'] = $startTime;
+        if ($endTime) $params['endTime'] = $endTime;
+        // The API returns max 100 rows per request.
+        return $this->request('GET', '/sapi/v1/asset/dribblet', $params, true);
+    }
+
     public function getFlexibleEarnRewards(?int $startTime = null, ?int $endTime = null)
     {
         $params = ['size' => 100];

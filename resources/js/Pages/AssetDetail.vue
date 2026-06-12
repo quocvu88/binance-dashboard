@@ -160,11 +160,18 @@ const priceSeries = computed(() => [{ name: 'Price', data: props.charts.price_se
                                 </TabPanel>
                                 <TabPanel value="1">
                                     <div class="overflow-x-auto">
-                                        <DataTable :value="transactions" stripedRows class="text-xs" tableStyle="min-width: 50rem">
+                                        <DataTable :value="transactions" stripedRows class="text-xs" tableStyle="min-width: 60rem">
                                             <Column field="date" header="Date"></Column>
+                                            <Column field="type" header="Type">
+                                                <template #body="slotProps">
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-medium tracking-wide bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                                        {{ slotProps.data.type }}
+                                                    </span>
+                                                </template>
+                                            </Column>
                                             <Column field="side" header="Side">
                                                 <template #body="slotProps">
-                                                    <span :class="slotProps.data.side === 'BUY' ? 'text-emerald-500' : 'text-red-500'" class="font-medium">{{ slotProps.data.side }}</span>
+                                                    <span :class="{'text-emerald-500': ['BUY', 'IN'].includes(slotProps.data.side), 'text-red-500': ['SELL', 'OUT'].includes(slotProps.data.side)}" class="font-medium">{{ slotProps.data.side }}</span>
                                                 </template>
                                             </Column>
                                             <Column field="qty" bodyClass="text-right" headerClass="text-right text-right-forced">
@@ -173,16 +180,21 @@ const priceSeries = computed(() => [{ name: 'Price', data: props.charts.price_se
                                             </Column>
                                             <Column field="price" bodyClass="text-right" headerClass="text-right text-right-forced">
                                                 <template #header><div class="w-full text-right">Price</div></template>
-                                                <template #body="slotProps"><div class="w-full text-right">{{ formatCurrency(slotProps.data.price) }}</div></template>
+                                                <template #body="slotProps"><div class="w-full text-right">{{ slotProps.data.price ? formatCurrency(slotProps.data.price) : '-' }}</div></template>
+                                            </Column>
+                                            <Column field="info" header="Info / Source">
+                                                <template #body="slotProps">
+                                                    <span class="text-slate-500 text-[10px]">{{ slotProps.data.info }}</span>
+                                                </template>
                                             </Column>
                                             <Column field="fee" bodyClass="text-right text-slate-500" headerClass="text-right text-right-forced">
                                                 <template #header><div class="w-full text-right">Fee</div></template>
-                                                <template #body="slotProps"><div class="w-full text-right">{{ formatCurrency(slotProps.data.fee) }}</div></template>
+                                                <template #body="slotProps"><div class="w-full text-right">{{ slotProps.data.fee ? formatCurrency(slotProps.data.fee) : '-' }}</div></template>
                                             </Column>
                                             <Column field="realized" bodyClass="text-right font-medium" headerClass="text-right text-right-forced">
                                                 <template #header><div class="w-full text-right">Realized PnL</div></template>
                                                 <template #body="slotProps">
-                                                    <div class="w-full text-right" v-if="slotProps.data.realized !== null" :class="getPnLColorClass(slotProps.data.realized)">
+                                                    <div class="w-full text-right" v-if="slotProps.data.type === 'TRADE'" :class="getPnLColorClass(slotProps.data.realized)">
                                                         {{ formatCurrency(slotProps.data.realized) }}
                                                     </div>
                                                     <div class="w-full text-right text-slate-400" v-else>-</div>

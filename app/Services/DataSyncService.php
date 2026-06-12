@@ -96,16 +96,27 @@ class DataSyncService
         }
 
         if ($apiSuccess) {
+            $upsertData = [];
+            $now = now();
             foreach ($aggregatedQuantities as $asset => $quantities) {
                 $totalQty = $quantities['spot'] + $quantities['flexible'] + $quantities['locked'];
-                Holding::updateOrCreate(
-                    ['account_id' => $account->id, 'asset' => $asset],
-                    [
-                        'spot_quantity' => $quantities['spot'],
-                        'flexible_quantity' => $quantities['flexible'],
-                        'locked_quantity' => $quantities['locked'],
-                        'total_quantity' => $totalQty
-                    ]
+                $upsertData[] = [
+                    'account_id' => $account->id,
+                    'asset' => $asset,
+                    'spot_quantity' => $quantities['spot'],
+                    'flexible_quantity' => $quantities['flexible'],
+                    'locked_quantity' => $quantities['locked'],
+                    'total_quantity' => $totalQty,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            if (!empty($upsertData)) {
+                Holding::upsert(
+                    $upsertData,
+                    ['account_id', 'asset'], // Unique keys
+                    ['spot_quantity', 'flexible_quantity', 'locked_quantity', 'total_quantity', 'updated_at'] // Columns to update on duplicate
                 );
             }
 
@@ -149,11 +160,22 @@ class DataSyncService
         if (!$this->initForAccount($account)) return;
 
         $symbolsToSync = DB::table('account_sync_symbols')->where('account_id', $account->id)->where('is_active', true)->pluck('symbol');
+        if ($symbolsToSync->isEmpty()) return;
         
-        $exchangeInfo = \Illuminate\Support\Facades\Cache::store('file')->remember('binance_exchange_info', 3600, function () {
-            return $this->binance->getExchangeInfo();
+        $symbolInfoMapArray = \Illuminate\Support\Facades\Cache::store('file')->remember('binance_simple_exchange_info', 86400, function () {
+            $exchangeInfo = $this->binance->getExchangeInfo();
+            $map = [];
+            if (isset($exchangeInfo['symbols'])) {
+                foreach ($exchangeInfo['symbols'] as $sym) {
+                    $map[$sym['symbol']] = [
+                        'baseAsset' => $sym['baseAsset'],
+                        'quoteAsset' => $sym['quoteAsset']
+                    ];
+                }
+            }
+            return $map;
         });
-        $symbolInfoMap = collect($exchangeInfo['symbols'])->keyBy('symbol');
+        $symbolInfoMap = collect($symbolInfoMapArray);
 
         $requestCount = 0;
         $affectedAssets = [];
@@ -336,6 +358,131 @@ class DataSyncService
                 $currentEndTime = $currentStartTime - 1;
                 usleep(200000); // Small delay to prevent rate limiting
             }
+        }
+    }
+
+    public function syncAssetTransactions(BinanceAccount $account)
+    {
+        if (!$this->initForAccount($account)) return;
+        
+        $affectedAssets = [];
+
+        // We fetch history in 30-day chunks backward.
+        $startTime = $account->sync_start_date ? $account->sync_start_date->timestamp * 1000 : Carbon::now()->subMonths(6)->timestamp * 1000;
+        $endTime = Carbon::now()->timestamp * 1000;
+        $currentEndTime = $endTime;
+
+        while ($currentEndTime > $startTime) {
+            $currentStartTime = $currentEndTime - (29 * 24 * 60 * 60 * 1000); // 29 days to be safe
+            if ($currentStartTime < $startTime) {
+                $currentStartTime = $startTime;
+            }
+
+            try {
+                // 1. Convert History
+                $converts = $this->binance->getConvertTradeHistory($currentStartTime, $currentEndTime);
+                if (isset($converts['list'])) {
+                    foreach ($converts['list'] as $row) {
+                        if ($row['orderStatus'] !== 'SUCCESS') continue;
+                        
+                        $usdtValueIn = $this->calculateUsdtValue($row['toAsset'], (float) $row['toAmount'], $row['createTime']);
+                        $usdtValueOut = $this->calculateUsdtValue($row['fromAsset'], (float) $row['fromAmount'], $row['createTime']);
+
+                        \App\Models\AssetTransaction::updateOrCreate(
+                            ['account_id' => $account->id, 'type' => 'convert', 'binance_id' => 'convert_' . $row['orderId'] . '_out'],
+                            [
+                                'asset' => $row['fromAsset'],
+                                'side' => 'OUT',
+                                'amount' => $row['fromAmount'],
+                                'usdt_value' => $usdtValueOut,
+                                'transaction_time' => Carbon::createFromTimestampMs($row['createTime']),
+                                'info' => ['toAsset' => $row['toAsset'], 'toAmount' => $row['toAmount'], 'ratio' => $row['ratio']]
+                            ]
+                        );
+                        \App\Models\AssetTransaction::updateOrCreate(
+                            ['account_id' => $account->id, 'type' => 'convert', 'binance_id' => 'convert_' . $row['orderId'] . '_in'],
+                            [
+                                'asset' => $row['toAsset'],
+                                'side' => 'IN',
+                                'amount' => $row['toAmount'],
+                                'usdt_value' => $usdtValueIn,
+                                'transaction_time' => Carbon::createFromTimestampMs($row['createTime']),
+                                'info' => ['fromAsset' => $row['fromAsset'], 'fromAmount' => $row['fromAmount'], 'ratio' => $row['ratio']]
+                            ]
+                        );
+                        
+                        $affectedAssets[] = $row['fromAsset'];
+                        $affectedAssets[] = $row['toAsset'];
+                    }
+                }
+
+                // 2. Asset Dividend
+                $dividends = $this->binance->getAssetDividend($currentStartTime, $currentEndTime);
+                if (isset($dividends['rows'])) {
+                    foreach ($dividends['rows'] as $row) {
+                        $usdtValue = $this->calculateUsdtValue($row['asset'], (float) $row['amount'], $row['divTime']);
+                        \App\Models\AssetTransaction::updateOrCreate(
+                            ['account_id' => $account->id, 'type' => 'dividend', 'binance_id' => 'dividend_' . $row['tranId']],
+                            [
+                                'asset' => $row['asset'],
+                                'side' => 'IN',
+                                'amount' => $row['amount'],
+                                'usdt_value' => $usdtValue,
+                                'transaction_time' => Carbon::createFromTimestampMs($row['divTime']),
+                                'info' => ['enInfo' => $row['enInfo']]
+                            ]
+                        );
+                        $affectedAssets[] = $row['asset'];
+                    }
+                }
+
+                // 3. Dust Log
+                $dustLogs = $this->binance->getDustLog($currentStartTime, $currentEndTime);
+                if (isset($dustLogs['userAssetDribblets'])) {
+                    foreach ($dustLogs['userAssetDribblets'] as $dribblet) {
+                        foreach ($dribblet['userAssetDribbletDetails'] as $detail) {
+                            $usdtValueIn = $this->calculateUsdtValue('BNB', (float) $detail['transferedAmount'], $detail['operateTime']);
+                            $usdtValueOut = $this->calculateUsdtValue($detail['fromAsset'], (float) $detail['amount'], $detail['operateTime']);
+                            
+                            \App\Models\AssetTransaction::updateOrCreate(
+                                ['account_id' => $account->id, 'type' => 'dust', 'binance_id' => 'dust_in_' . $detail['transId']],
+                                [
+                                    'asset' => 'BNB',
+                                    'side' => 'IN',
+                                    'amount' => $detail['transferedAmount'],
+                                    'usdt_value' => $usdtValueIn,
+                                    'transaction_time' => Carbon::createFromTimestampMs($detail['operateTime']),
+                                    'info' => ['fromAsset' => $detail['fromAsset'], 'fee' => $detail['serviceChargeAmount']]
+                                ]
+                            );
+                            \App\Models\AssetTransaction::updateOrCreate(
+                                ['account_id' => $account->id, 'type' => 'dust', 'binance_id' => 'dust_out_' . $detail['transId']],
+                                [
+                                    'asset' => $detail['fromAsset'],
+                                    'side' => 'OUT',
+                                    'amount' => $detail['amount'],
+                                    'usdt_value' => $usdtValueOut,
+                                    'transaction_time' => Carbon::createFromTimestampMs($detail['operateTime']),
+                                    'info' => ['toAsset' => 'BNB']
+                                ]
+                            );
+                            
+                            $affectedAssets[] = 'BNB';
+                            $affectedAssets[] = $detail['fromAsset'];
+                        }
+                    }
+                }
+
+            } catch (\Exception $e) {
+                Log::error("Failed to sync asset transactions for chunk: " . $e->getMessage());
+            }
+
+            $currentEndTime = $currentStartTime - 1; // Move backward
+        }
+        
+        $affectedAssets = array_unique($affectedAssets);
+        foreach ($affectedAssets as $asset) {
+            \App\Jobs\RecalculatePnlJob::dispatch($account->id, $asset);
         }
     }
 
